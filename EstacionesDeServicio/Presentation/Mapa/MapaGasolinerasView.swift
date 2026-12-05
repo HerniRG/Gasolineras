@@ -2,172 +2,190 @@ import SwiftUI
 import MapKit
 
 struct MapaGasolinerasView: View {
-    let gasolineras: [Gasolinera]
-    
     @EnvironmentObject var viewModel: GasolinerasViewModel
-    
-    // Para mostrar la animación del ojo
-    @State private var animateEye: Bool = false
-    
-    private let zoomThreshold: Double = 0.05
-    
+
+    @State private var position: MapCameraPosition = .automatic
+    @State private var visibleRegion: MKCoordinateRegion?
+    @State private var clusters: [StationCluster] = []
+    @State private var selected: Gasolinera?
+    @State private var cheapestIndex = 0
+    /// El mapa se abrió sin ubicación y debe centrarse cuando llegue
+    @State private var pendingUserCenter = false
+    @State private var clusterTask: Task<Void, Never>?
+
+    private static let spain = MKCoordinateRegion(
+        center: CLLocationCoordinate2D(latitude: 40.0, longitude: -3.7),
+        span: MKCoordinateSpan(latitudeDelta: 11, longitudeDelta: 13)
+    )
+
     var body: some View {
-        ZStack {
-            // --- Mapa ---
-            Map(
-                coordinateRegion: $viewModel.region,
-                showsUserLocation: true,
-                annotationItems: gasolinerasVisibles
-            ) { gasolinera in
-                MapAnnotation(coordinate: gasolinera.coordinate) {
-                    NavigationLink(destination: GasolineraDetailView(gasolinera: gasolinera)) {
-                        GasolineraAnnotationView(
-                            gasolinera: gasolinera,
-                            selectedFuelType: viewModel.selectedFuelType,
-                            isCheapest: viewModel.cheapestGasolineras.contains(where: { $0.id == gasolinera.id })
-                        )
-                    }
-                }
-            }
-            .mapControls {EmptyView()}
-            .edgesIgnoringSafeArea(.bottom)
-            
-            // --- Mensaje de "Haz zoom para ver las gasolineras" ---
-            if !showPins {
-                VStack {
-                    HStack {
-                        Image(systemName: "magnifyingglass")
-                            .foregroundColor(.blue)
-                        Text("Haz zoom para ver las gasolineras")
-                            .font(.subheadline)
-                            .foregroundColor(.primary)
-                    }
-                    .bubbleStyle()
-                    
-                    Spacer()
-                }
-                .padding(.top, 20)
-                .transition(.opacity)
-            }
-            
-            // --- Leyenda inferior (Precio más bajo, botón centrar, etc.) ---
-            VStack (spacing: 8) {
-                if showPins && !viewModel.cheapestGasolineras.isEmpty {
-                    HStack {
-                        Spacer()
-                        PrecioResumenView()  // Resumen precios
-                            .padding(.top, 20)
-                        Spacer()
-                    }
-                    .transition(.opacity)
-                }
-                
-                Spacer()
-                
-                if showPins {
-                    Button(action: {
-                        DispatchQueue.main.async {
-                            viewModel.centerMapOnCheapestGasolineras()
-                        }                    }) {
-                            HStack(spacing: 5) {
-                                Image(systemName: "dollarsign.circle.fill")
-                                    .resizable()
-                                    .scaledToFit()
-                                    .frame(width: 18, height: 18) // Tamaño ligeramente más grande
-                                    .foregroundColor(.green) // Color distintivo para el badge
-                                    .background(Color.white) // Fondo blanco para destacar
-                                    .clipShape(Circle())
-                                    .overlay(
-                                        Circle()
-                                            .stroke(Color.primary.opacity(0.4), lineWidth: 0.5) // Borde fino de color .primary
-                                    )
-                                
-                                Text("Precio más bajo en \(viewModel.radius, specifier: "%.2f") km ")
-                                    .font(.subheadline)
-                                    .foregroundColor(.primary)
-                                
-                                Image(systemName: "eye")
-                                    .foregroundColor(.blue)
-                                    .font(.system(size: 12, weight: .bold))
-                                    .scaleEffect(viewModel.showNotification ? 1.4 : 1.0)
-                                    .animation(.easeOut(duration: 0.6), value: viewModel.showNotification)
-                            }
-                        }
-                        .buttonStyle(PlainButtonStyle())
-                        .bubbleStyle()
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 10)
-                                .stroke(Color.blue, lineWidth: 0.5)
-                        )
-                        .padding(.bottom, 20)
-                }
-                
-                HStack {
-                    
-                    Spacer()
-                    
-                    // Botón "centrar en mi ubicación"
-                    FloatingButton(icon: "location.fill") {
-                        DispatchQueue.main.async {
-                            viewModel.requestLocationUpdate()
-                            viewModel.centerOnUserLocation()
+        Map(position: $position) {
+            UserAnnotation()
+            ForEach(clusters) { cluster in
+                Annotation("", coordinate: cluster.coordinate, anchor: cluster.single == nil ? .center : .bottom) {
+                    Button { tap(cluster) } label: {
+                        if let station = cluster.single {
+                            PricePin(price: cluster.minPrice, tier: cluster.tier,
+                                     isCheapest: viewModel.cheapestIDs.contains(station.id),
+                                     isSelected: selected?.id == station.id)
+                        } else {
+                            ClusterBubble(cluster: cluster)
                         }
                     }
-                    .accessibilityLabel("Centrar en mi ubicación actual")
+                    .buttonStyle(.plain)
                 }
-                .padding(.horizontal)
-                .transition(.opacity)
-            }
-            .padding(.bottom, 30)
-            .padding(.horizontal, 10)
-            
-            // --- Notificación opcional (desaparece tras 3s) ---
-            if viewModel.showNotification {
-                VStack {
-                    Text(viewModel.notificationText)
-                        .font(.caption)
-                        .padding(8)
-                        .background(Color.black.opacity(0.7))
-                        .foregroundColor(.white)
-                        .cornerRadius(8)
-                        .shadow(radius: 4)
-                        .offset(y: -100)
-                }
-                .transition(.opacity)
             }
         }
-        // Animaciones
-        .animation(.easeInOut, value: showPins)
+        // Deja visibles el logotipo y el aviso legal de Mapas sobre el panel inferior
+        .safeAreaPadding(.bottom, 84)
+        .mapStyle(.standard(pointsOfInterest: .excludingAll))
+        .mapControls {
+            MapCompass()
+            MapScaleView()
+        }
+        .onMapCameraChange(frequency: .onEnd) { context in
+            visibleRegion = context.region
+            viewModel.lastMapRegion = context.region
+            recluster()
+        }
+        .overlay(alignment: .bottom) { bottomPanel }
         .onAppear {
-            Task {
-                try await Task.sleep(nanoseconds: 500_000_000) // 0.5 segundos
-                await MainActor.run {
-                    withAnimation(.easeOut(duration: 0.6)) {
-                        animateEye = true
-                    }
-                }
+            pendingUserCenter = viewModel.lastMapRegion == nil && userRegion == nil
+            let region = viewModel.lastMapRegion ?? userRegion ?? Self.spain
+            position = .region(region)
+        }
+        .onChange(of: viewModel.selectedFuelType) { selected = nil }
+        .onChange(of: viewModel.dataRevision) { recluster() }
+        .onChange(of: viewModel.userLocation == nil) {
+            if pendingUserCenter, let userRegion {
+                pendingUserCenter = false
+                position = .region(userRegion)
             }
         }
+        .onChange(of: viewModel.radius) { cheapestIndex = 0 }
     }
-    
-    // --- Computed Properties ---
-    
-    private var showPins: Bool {
-        viewModel.region.span.latitudeDelta <= zoomThreshold
+
+    private var userRegion: MKCoordinateRegion? {
+        viewModel.userLocation.map {
+            MKCoordinateRegion(center: $0, latitudinalMeters: 4000, longitudinalMeters: 4000)
+        }
     }
-    
-    private var gasolinerasVisibles: [Gasolinera] {
-        showPins ? gasolineras : []
+
+    private var bottomPanel: some View {
+        VStack(alignment: .trailing, spacing: 10) {
+            Button {
+                withAnimation(.easeInOut) {
+                    if let userRegion {
+                        position = .region(userRegion)
+                    } else {
+                        viewModel.locationDenied ? viewModel.openSettings() : viewModel.requestLocationPermission()
+                    }
+                }
+            } label: {
+                Image(systemName: "location.fill")
+                    .font(.title3)
+                    .padding(14)
+                    .background(.regularMaterial, in: Circle())
+                    .shadow(radius: 4, y: 2)
+            }
+            .accessibilityLabel("Centrar en mi ubicación")
+
+            if let selected {
+                selectedCard(selected)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            } else if !viewModel.cheapestGasolineras.isEmpty {
+                cheapestButton
+            }
+        }
+        .padding()
+        .frame(maxWidth: .infinity, alignment: .trailing)
+        .animation(.spring(duration: 0.3), value: selected?.id)
     }
-    
-    /// Devuelve el índice actual para la notificación
-    private var currentDisplayIndex: Int {
-        // El índice ya está gestionado en el ViewModel
-        return viewModel.currentCheapestIndex == 0 && viewModel.cheapestGasolineras.count > 0 ? viewModel.cheapestGasolineras.count : viewModel.currentCheapestIndex
+
+    private var cheapestButton: some View {
+        Button(action: showNextCheapest) {
+            HStack {
+                Image(systemName: "star.circle.fill")
+                    .font(.title2)
+                    .foregroundStyle(.green)
+                VStack(alignment: .leading) {
+                    Text("Más barata en \(Int(viewModel.radius)) km")
+                        .font(.subheadline.weight(.semibold))
+                    if let price = viewModel.cheapestGasolineras.first?.price(for: viewModel.selectedFuelType) {
+                        Text("\(Format.price(price)) · \(viewModel.filteredGasolineras.count) gasolineras")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                Spacer()
+                Image(systemName: "chevron.right")
+                    .foregroundStyle(.secondary)
+            }
+            .padding()
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
+            .shadow(radius: 4, y: 2)
+        }
+        .buttonStyle(.plain)
     }
-    
-    /// Texto que se muestra en la notificación
-    private var notificationText: String {
-        viewModel.notificationText
+
+    private func selectedCard(_ station: Gasolinera) -> some View {
+        HStack(alignment: .top) {
+            NavigationLink(destination: GasolineraDetailView(gasolinera: station)) {
+                GasolineraRow(gasolinera: station)
+            }
+            .buttonStyle(.plain)
+            Button { selected = nil } label: {
+                Image(systemName: "xmark.circle.fill")
+                    .font(.title3)
+                    .foregroundStyle(.secondary)
+            }
+            .accessibilityLabel("Cerrar")
+        }
+        .padding()
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
+        .shadow(radius: 4, y: 2)
+    }
+
+    private func tap(_ cluster: StationCluster) {
+        if let station = cluster.single {
+            selected = station
+        } else {
+            selected = nil
+            var region = cluster.boundingRegion
+            // Garantiza que cada toque acerque de forma apreciable
+            if let current = visibleRegion, region.span.latitudeDelta > current.span.latitudeDelta / 2 {
+                region.span = MKCoordinateSpan(latitudeDelta: current.span.latitudeDelta / 2,
+                                               longitudeDelta: current.span.longitudeDelta / 2)
+                region.center = cluster.coordinate
+            }
+            withAnimation(.easeInOut(duration: 0.4)) { position = .region(region) }
+        }
+    }
+
+    private func showNextCheapest() {
+        let cheapest = viewModel.cheapestGasolineras
+        guard !cheapest.isEmpty else { return }
+        let station = cheapest[cheapestIndex % cheapest.count]
+        cheapestIndex += 1
+        selected = station
+        withAnimation(.easeInOut(duration: 0.4)) {
+            position = .region(MKCoordinateRegion(center: station.coordinate,
+                                                  latitudinalMeters: 1500, longitudinalMeters: 1500))
+        }
+    }
+
+    private func recluster() {
+        guard let region = visibleRegion else { return }
+        let stations = viewModel.mapStations
+        let fuel = viewModel.selectedFuelType
+        clusterTask?.cancel()
+        clusterTask = Task {
+            let result = await Task.detached(priority: .userInitiated) {
+                ClusterEngine.clusters(for: stations, fuel: fuel, region: region)
+            }.value
+            if !Task.isCancelled {
+                withAnimation(.easeOut(duration: 0.2)) { clusters = result }
+            }
+        }
     }
 }

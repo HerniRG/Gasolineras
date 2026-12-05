@@ -5,11 +5,13 @@ struct FuelSelectionGrid: View {
     
     let spacing: CGFloat = 8
     
+    @EnvironmentObject private var viewModel: GasolinerasViewModel
+    
     @Environment(\.horizontalSizeClass) var horizontalSizeClass
     
     var body: some View {
         LazyVGrid(columns: columns, spacing: spacing) {
-            ForEach(FuelType.allCases) { fuel in
+            ForEach(viewModel.availableFuels) { fuel in
                 Button(action: {
                     withAnimation {
                         selectedFuelType = fuel
@@ -101,23 +103,7 @@ struct FuelSelectionGrid: View {
     }
 }
 
-struct FuelSelectionGrid_Previews: PreviewProvider {
-    @State static var selectedFuelType: FuelType = .gasolina95
-
-    static var previews: some View {
-        Group {
-            FuelSelectionGrid(selectedFuelType: $selectedFuelType)
-                .previewDevice("iPhone SE (2nd generation)")
-                .previewDisplayName("iPhone SE")
-            
-            FuelSelectionGrid(selectedFuelType: $selectedFuelType)
-                .previewDevice("iPhone 14 Pro Max")
-                .previewDisplayName("iPhone 14 Pro Max")
-            
-            FuelSelectionGrid(selectedFuelType: $selectedFuelType)
-                .previewDevice("iPad Pro (11-inch) (4th generation)")
-                .previewDisplayName("iPad Pro")
-        }
-        .previewLayout(.sizeThatFits)
-    }
+#Preview {
+    FuelSelectionGrid(selectedFuelType: .constant(.gasolina95))
+        .environmentObject(GasolinerasViewModel())
 }

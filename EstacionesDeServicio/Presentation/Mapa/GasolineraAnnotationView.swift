@@ -1,61 +1,66 @@
 import SwiftUI
 
-struct GasolineraAnnotationView: View {
-    let gasolinera: Gasolinera
-    let selectedFuelType: FuelType
-    let isCheapest: Bool // Nuevo parámetro
+extension PriceTier {
+    var color: Color {
+        switch self {
+        case .cheap: return Color(red: 0.10, green: 0.55, blue: 0.27)
+        case .medium: return Color(red: 0.80, green: 0.45, blue: 0.00)
+        case .expensive: return Color(red: 0.75, green: 0.18, blue: 0.16)
+        }
+    }
+}
+
+/// Marcador de una gasolinera: el precio es el propio pin
+struct PricePin: View {
+    let price: Double
+    let tier: PriceTier
+    let isCheapest: Bool
+    let isSelected: Bool
 
     var body: some View {
-        ZStack {
-            // Icono principal de la gasolinera
-            Image("gasolineraIcon") // Icono de gota al revés
-                .resizable()
-                .frame(width: 35, height: 35) // Tamaño constante
-                .foregroundColor(.green) // Color principal es verde
-                .shadow(color: isCheapest ? Color.yellow.opacity(0.6) : Color.black.opacity(0.3), radius: isCheapest ? 6 : 4) // Sombreado ajustado
-            
-            // Añadir un badge si es la más económica
-            if isCheapest {
-                Image(systemName: "dollarsign.circle.fill")
-                    .resizable()
-                    .scaledToFit()
-                    .frame(width: 18, height: 18) // Tamaño ligeramente más grande
-                    .foregroundColor(.green) // Color distintivo para el badge
-                    .background(Color.white) // Fondo blanco para destacar
-                    .clipShape(Circle())
-                    .overlay(
-                        Circle()
-                            .stroke(Color.primary.opacity(0.4), lineWidth: 0.5) // Borde fino de color .primary
-                    )
-                    .shadow(color: Color.black.opacity(0.3), radius: 2) // Sombra del badge
-                    .offset(x: 15, y: -15) // Posición ajustada más cerca del icono
+        VStack(spacing: 0) {
+            HStack(spacing: 3) {
+                if isCheapest { Image(systemName: "star.fill").foregroundStyle(.yellow) }
+                Text(Format.price(price))
             }
-            
-            // Precio del combustible seleccionado
-            if let precio = gasolinera.price(for: selectedFuelType) {
-                Text("\(precio, specifier: "%.3f") €")
-                    .font(.caption2)
-                    .fontWeight(.bold)
-                    .foregroundColor(.white)
-                    .padding(4)
-                    .background(Color.black.opacity(0.7))
-                    .cornerRadius(5)
-                    .offset(y: 25) // Posicionar el precio debajo del icono
-            }
+            .font(.caption.bold().monospacedDigit())
+            .foregroundStyle(.white)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 5)
+            .background(tier.color, in: Capsule())
+            .overlay(Capsule().stroke(.white, lineWidth: isSelected ? 2.5 : 1))
+            Image(systemName: "arrowtriangle.down.fill")
+                .font(.system(size: 8))
+                .foregroundStyle(tier.color)
+                .offset(y: -1)
         }
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel(Text(accessibilityLabel))
+        .shadow(color: .black.opacity(0.25), radius: 3, y: 2)
+        .scaleEffect(isSelected ? 1.2 : 1, anchor: .bottom)
     }
-    
-    private var accessibilityLabel: String {
-        var label = "Gasolinera: \(gasolinera.rotulo), \(gasolinera.localidad)"
-        if isCheapest {
-            label += ", más económica en tu radio"
+}
+
+/// Grupo de gasolineras: número y precio más bajo
+struct ClusterBubble: View {
+    let cluster: StationCluster
+
+    private var size: CGFloat {
+        min(42 + CGFloat(log10(Double(cluster.count))) * 5, 58)
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Text("\(cluster.count)")
+                .font(.subheadline.bold())
+            Text(Format.price(cluster.minPrice).replacingOccurrences(of: " €", with: ""))
+                .font(.system(size: 10, weight: .semibold).monospacedDigit())
         }
-        if let precio = gasolinera.price(for: selectedFuelType) {
-            let formattedPrice = String(format: "%.3f", precio)
-            label += ", precio de \(selectedFuelType.rawValue): \(formattedPrice) euros"
-        }
-        return label
+        .foregroundStyle(.white)
+        .frame(width: size, height: size)
+        .background(cluster.tier.color, in: Circle())
+        .overlay(Circle().stroke(.white, lineWidth: 2))
+        .background(Circle().fill(cluster.tier.color.opacity(0.25)).padding(-5))
+        .shadow(color: .black.opacity(0.2), radius: 4, y: 2)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(cluster.count) gasolineras, desde \(Format.price(cluster.minPrice))")
     }
 }

@@ -17,7 +17,7 @@ struct SearchView: View {
                         .textFieldStyle(RoundedBorderTextFieldStyle())
                         .padding(.horizontal, 16)
                         .focused($isSearchFieldFocused) // Vincular el enfoque
-                        .onChange(of: searchText) { newValue in
+                        .onChange(of: searchText) { _, newValue in
                             viewModel.performGlobalSearch(query: newValue)
                         }
                         .submitLabel(.search) // Cambiar el botón de retorno a "Buscar"
@@ -55,10 +55,13 @@ struct SearchView: View {
                 }
             }
             .navigationTitle("Buscar Gasolineras")
-            .navigationBarItems(trailing: Button("Cerrar") {
-                dismiss()
-            })
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Cerrar") { dismiss() }
+                }
+            }
             .onAppear {
+                viewModel.performGlobalSearch(query: searchText)
                 // Enfocar automáticamente el TextField cuando la vista aparece
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
                     self.isSearchFieldFocused = true

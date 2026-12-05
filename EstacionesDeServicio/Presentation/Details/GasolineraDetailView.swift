@@ -5,270 +5,187 @@ struct GasolineraDetailView: View {
     let gasolinera: Gasolinera
     @EnvironmentObject var viewModel: GasolinerasViewModel
 
-    @State private var detailRegion = MKCoordinateRegion()
     @State private var isShowingNavigationOptions = false
-    @State private var availableNavigationApps: [NavigationApp] = []
-    
-    enum NavigationApp: Identifiable {
-        case appleMaps
-        case googleMaps
-        case waze
-        
-        var id: String {
-            switch self {
-            case .appleMaps:
-                return "appleMaps"
-            case .googleMaps:
-                return "googleMaps"
-            case .waze:
-                return "waze"
-            }
-        }
-        
-        var displayName: String {
-            switch self {
-            case .appleMaps:
-                return "Apple Maps"
-            case .googleMaps:
-                return "Google Maps"
-            case .waze:
-                return "Waze"
-            }
-        }
-        
-        var iconName: String {
-            switch self {
-            case .appleMaps:
-                return "map.fill"
-            case .googleMaps:
-                return "g.circle.fill" // Asegúrate de tener un icono adecuado
-            case .waze:
-                return "wand.and.stars" // Asegúrate de tener un icono adecuado
-            }
-        }
-        
-        func open(coordinate: CLLocationCoordinate2D, name: String) {
-            switch self {
-            case .appleMaps:
-                let placemark = MKPlacemark(coordinate: coordinate)
-                let mapItem = MKMapItem(placemark: placemark)
-                mapItem.name = name
-                mapItem.openInMaps(launchOptions: [MKLaunchOptionsDirectionsModeKey: MKLaunchOptionsDirectionsModeDriving])
-            case .googleMaps:
-                if let url = URL(string: "comgooglemaps://?daddr=\(coordinate.latitude),\(coordinate.longitude)&directionsmode=driving") {
-                    debugPrint("Abriendo Google Maps con URL: \(url)")
-                    UIApplication.shared.open(url, options: [:]) { success in
-                        if !success {
-                            debugPrint("No se pudo abrir Google Maps. Intentando con Apple Maps como fallback.")
-                            openAppleMaps(coordinate: coordinate, name: name)
-                        }
-                    }
-                } else {
-                    debugPrint("URL inválida para Google Maps. Abriendo Apple Maps como fallback.")
-                    openAppleMaps(coordinate: coordinate, name: name)
-                }
-            case .waze:
-                if let url = URL(string: "waze://?ll=\(coordinate.latitude),\(coordinate.longitude)&navigate=yes") {
-                    debugPrint("Abriendo Waze con URL: \(url)")
-                    UIApplication.shared.open(url, options: [:]) { success in
-                        if !success {
-                            debugPrint("No se pudo abrir Waze. Intentando con Apple Maps como fallback.")
-                            openAppleMaps(coordinate: coordinate, name: name)
-                        }
-                    }
-                } else {
-                    debugPrint("URL inválida para Waze. Abriendo Apple Maps como fallback.")
-                    openAppleMaps(coordinate: coordinate, name: name)
-                }
-            }
-        }
-        
-        private func openAppleMaps(coordinate: CLLocationCoordinate2D, name: String) {
-            let placemark = MKPlacemark(coordinate: coordinate)
-            let mapItem = MKMapItem(placemark: placemark)
-            mapItem.name = name
-            mapItem.openInMaps(launchOptions: [MKLaunchOptionsDirectionsModeKey: MKLaunchOptionsDirectionsModeDriving])
-        }
+    @State private var averages: [FuelType: Double] = [:]
+
+    private var isFavorite: Bool { viewModel.favoriteIDs.contains(gasolinera.id) }
+
+    /// El combustible elegido aparece primero
+    private var fuels: [FuelType] {
+        let available = FuelType.allCases.filter { gasolinera.price(for: $0) != nil }
+        return available.filter { $0 == viewModel.selectedFuelType } + available.filter { $0 != viewModel.selectedFuelType }
     }
-    
+
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 15) {
-                
-                // Mapa con una anotación
-                Map(coordinateRegion: $detailRegion, annotationItems: [gasolinera]) { item in
-                    MapAnnotation(coordinate: item.coordinate) {
-                        Image("gasolineraIcon")
-                            .resizable()
-                            .frame(width: 40, height: 40)
-                            .clipShape(Circle())
-                            .shadow(radius: 4)
-                    }
+        List {
+            Section {
+                Map(initialPosition: .region(MKCoordinateRegion(center: gasolinera.coordinate,
+                                                                latitudinalMeters: 700, longitudinalMeters: 700)),
+                    interactionModes: []) {
+                    Marker(gasolinera.rotulo, systemImage: "fuelpump.fill", coordinate: gasolinera.coordinate)
+                        .tint(.green)
                 }
-                .frame(height: 200)
-                .cornerRadius(10)
-                
-                // Información básica
-                Text(gasolinera.rotulo)
-                    .font(.largeTitle)
-                    .fontWeight(.bold)
-                
-                // Distancia al usuario (si está disponible)
-                if let distancia = gasolinera.distancia {
-                    Text("A \(distancia / 1000, specifier: "%.2f") km")
-                        .font(.headline)
-                        .foregroundColor(.blue)
-                }
-                
-                // Dirección
-                GroupBox(label: Label("Dirección", systemImage: "house.fill")) {
-                    HStack {
-                        Text("\(gasolinera.direccion), \(gasolinera.localidad), \(gasolinera.provincia)")
-                            .padding(.top, 5)
-                        Spacer()
-                    }
-                    
-                }
-                
-                // Precios
-                GroupBox(label: Label("Precios", systemImage: "tag.fill")) {
-                    // Lista de precios con FuelPrice y cálculo de llenado
-                    let availableFuels = FuelType.allCases.filter { gasolinera.price(for: $0) != nil }
-                    
-                    VStack(alignment: .leading, spacing: 15) {
-                        ForEach(availableFuels.indices, id: \.self) { index in
-                            let fuel = availableFuels[index]
-                            if let precio = gasolinera.price(for: fuel) {
-                                VStack(alignment: .leading, spacing: 8) {
-                                    FuelPrice(fuelType: fuel, price: precio, isHorizontal: true)
-                                        .frame(maxWidth: 250, alignment: .leading)
+                .frame(height: 180)
+                .listRowInsets(EdgeInsets())
 
-                                    Text("\(costoLlenado(precio), specifier: "%.2f") € / llenado (\(Int(viewModel.fuelTankLiters)) litros)")
-                                        .font(.caption)
-                                        .foregroundColor(.secondary)
-                                        .frame(maxWidth: .infinity, alignment: .leading)
-
-                                    let diferenciaPrecio = precio - viewModel.calcularPromedioEnRadio(fuelType: fuel)
-                                    let esMasCaro = diferenciaPrecio >= 0
-                                    let descripcion = esMasCaro ? "más caro" : "más barato"
-
-                                    Text("\(abs(diferenciaPrecio), specifier: "%.3f") €/L \(descripcion) respecto a la media en \(viewModel.radius, specifier: "%.2f") km")
-                                        .font(.caption)
-                                        .foregroundColor(esMasCaro ? .red : .green)
-                                        .frame(maxWidth: .infinity, alignment: .leading)
-                                }
-
-                                // Agrega un divisor entre combustibles disponibles, excepto en el último
-                                if index < availableFuels.count - 1 {
-                                    Divider()
-                                        .background(Color.gray.opacity(0.3))
-                                        .padding(.vertical, 4)
-                                }
-                            }
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(gasolinera.rotulo)
+                        .font(.title.bold())
+                    Text("\(gasolinera.direccion), \(gasolinera.localidad) (\(gasolinera.provincia))")
+                        .foregroundStyle(.secondary)
+                        .textSelection(.enabled)
+                    HStack(spacing: 12) {
+                        if let distance = gasolinera.distancia {
+                            badge(Format.distance(distance), icon: "location.fill")
+                                .foregroundStyle(.blue)
+                        }
+                        if let open = gasolinera.isOpen() {
+                            badge(open ? "Abierta ahora" : "Cerrada ahora", icon: "clock.fill")
+                                .foregroundStyle(open ? .green : .red)
                         }
                     }
-                    .padding(.top, 5)
+                    .font(.subheadline.weight(.medium))
                 }
-                
-                // Horario
-                GroupBox(label: Label("Horario", systemImage: "clock.fill")) {
-                    VStack(alignment: .leading, spacing: 8) {
-                        // Separamos el horario por ';' y mostramos cada parte en su propia línea
-                        let horarioSegments = gasolinera.horario
-                            .split(separator: ";")
-                            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-                        
-                        ForEach(horarioSegments, id: \.self) { segmento in
-                            HStack {
-                                Text(segmento)
-                                    .font(.subheadline)
-                                    .foregroundColor(.secondary)
-                                Spacer()
-                            }
-                        }
-                    }
-                    .padding(.top, 5)
-                }
-                
-                Spacer()
-                
-                // Botón para abrir en Mapas
-                Button(action: {
-                    prepareNavigationOptions()
+                .padding(.vertical, 4)
+
+                Button {
                     isShowingNavigationOptions = true
-                }) {
-                    Text("Cómo llegar")
+                } label: {
+                    badge("Cómo llegar", icon: "arrow.triangle.turn.up.right.diamond.fill")
+                        .font(.headline)
                         .frame(maxWidth: .infinity)
-                        .padding()
-                        .background(Color.blue)
-                        .foregroundColor(.white)
-                        .cornerRadius(8)
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.large)
+            }
+
+            Section {
+                ForEach(fuels) { fuel in
+                    if let price = gasolinera.price(for: fuel) {
+                        priceRow(fuel, price: price)
+                    }
+                }
+            } header: {
+                Text("Precios")
+            } footer: {
+                Text("Depósito de \(Int(viewModel.fuelTankLiters)) litros. Medias en un radio de \(Int(viewModel.radius)) km.")
+            }
+
+            if let distance = gasolinera.distancia, let total = viewModel.realCost(of: gasolinera) {
+                Section {
+                    LabeledContent("Llenado con desvío", value: "≈ \(Format.euros(total))")
+                } footer: {
+                    Text("Estimación con ida y vuelta de \(Format.distance(distance * RefuelCost.roadFactor)) por trayecto y un consumo de \(viewModel.consumption.formatted()) L/100 km.")
                 }
             }
-            .padding()
+
+            Section {
+                ForEach(Array(gasolinera.horario.split(separator: ";").enumerated()), id: \.offset) { _, segment in
+                    Text(segment.trimmingCharacters(in: .whitespaces))
+                }
+            } header: {
+                Text("Horario")
+            } footer: {
+                Text("Horario habitual publicado; puede variar en festivos.")
+            }
         }
         .navigationTitle("Detalles")
-        
-        .onAppear {
-            // Centrar en la gasolinera
-            detailRegion = MKCoordinateRegion(
-                center: gasolinera.coordinate,
-                span: MKCoordinateSpan(latitudeDelta: 0.01, longitudeDelta: 0.01)
-            )
-        }
-        .confirmationDialog("Cómo llegar", isPresented: $isShowingNavigationOptions, titleVisibility: .visible) {
-            ForEach(availableNavigationApps) { app in
-                Button(action: {
-                    app.open(coordinate: gasolinera.coordinate, name: gasolinera.rotulo)
-                }) {
-                    Label(app.displayName, systemImage: app.iconName)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                ShareLink(item: shareText) {
+                    Image(systemName: "square.and.arrow.up")
                 }
+                Button { viewModel.toggleFavorite(gasolinera) } label: {
+                    Image(systemName: isFavorite ? "heart.fill" : "heart")
+                        .foregroundStyle(.pink)
+                }
+                .accessibilityLabel(isFavorite ? "Quitar de favoritas" : "Añadir a favoritas")
+            }
+        }
+        .sensoryFeedback(.selection, trigger: isFavorite)
+        .onAppear { averages = viewModel.averagesInRadius() }
+        .confirmationDialog("Cómo llegar", isPresented: $isShowingNavigationOptions, titleVisibility: .visible) {
+            ForEach(NavigationApp.installed) { app in
+                Button(app.rawValue) { app.open(gasolinera) }
             }
             Button("Cancelar", role: .cancel) { }
-        } message: {
-            Text("Elige la aplicación de mapas")
         }
     }
-    
-    // MARK: - Funciones Auxiliares
-    
-    /// Prepara la lista de aplicaciones de navegación disponibles
-    private func prepareNavigationOptions() {
-        var apps: [NavigationApp] = [.appleMaps]
-        
-        if canOpenGoogleMaps() {
-            apps.append(.googleMaps)
-        } else {
-            debugPrint("Google Maps no está instalado.")
+
+    private func badge(_ text: String, icon: String) -> some View {
+        HStack(spacing: 5) {
+            Image(systemName: icon)
+            Text(text)
         }
-        
-        if canOpenWaze() {
-            apps.append(.waze)
-        } else {
-            debugPrint("Waze no está instalado.")
+    }
+
+    private var shareText: String {
+        var text = "\(gasolinera.rotulo) · \(gasolinera.direccion), \(gasolinera.localidad)"
+        if let price = gasolinera.price(for: viewModel.selectedFuelType) {
+            text += "\n\(viewModel.selectedFuelType.displayName): \(Format.price(price))"
         }
-        
-        availableNavigationApps = apps
+        return text + "\nhttps://maps.apple.com/?ll=\(gasolinera.coordinate.latitude),\(gasolinera.coordinate.longitude)"
     }
-    
-    /// Verifica si Google Maps está instalado
-    private func canOpenGoogleMaps() -> Bool {
-        guard let url = URL(string: "comgooglemaps://") else { return false }
-        let canOpen = UIApplication.shared.canOpenURL(url)
-        debugPrint("¿Puede abrir Google Maps? \(canOpen)")
-        return canOpen
+
+    private func priceRow(_ fuel: FuelType, price: Double) -> some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(fuel.displayName)
+                    .fontWeight(fuel == viewModel.selectedFuelType ? .bold : .regular)
+                if let average = averages[fuel] {
+                    Text(Format.difference(price - average))
+                        .font(.caption)
+                        .foregroundStyle(price <= average ? .green : .red)
+                }
+            }
+            Spacer()
+            VStack(alignment: .trailing, spacing: 2) {
+                Text(Format.price(price))
+                    .font(.title3.bold().monospacedDigit())
+                Text(Format.euros(price * viewModel.fuelTankLiters))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .accessibilityElement(children: .combine)
     }
-    
-    /// Verifica si Waze está instalado
-    private func canOpenWaze() -> Bool {
-        guard let url = URL(string: "waze://") else { return false }
-        let canOpen = UIApplication.shared.canOpenURL(url)
-        debugPrint("¿Puede abrir Waze? \(canOpen)")
-        return canOpen
+}
+
+enum NavigationApp: String, CaseIterable, Identifiable {
+    case appleMaps = "Apple Maps"
+    case googleMaps = "Google Maps"
+    case waze = "Waze"
+
+    var id: String { rawValue }
+
+    private var scheme: String? {
+        switch self {
+        case .appleMaps: return nil
+        case .googleMaps: return "comgooglemaps://"
+        case .waze: return "waze://"
+        }
     }
-    
-    /// Calcula el costo de llenado dado un precio
-    private func costoLlenado(_ precioPorLitro: Double) -> Double {
-        return precioPorLitro * viewModel.fuelTankLiters
+
+    @MainActor static var installed: [NavigationApp] {
+        allCases.filter { app in
+            guard let scheme = app.scheme, let url = URL(string: scheme) else { return true }
+            return UIApplication.shared.canOpenURL(url)
+        }
+    }
+
+    @MainActor func open(_ station: Gasolinera) {
+        let c = station.coordinate
+        let link: String
+        switch self {
+        case .appleMaps:
+            let item = MKMapItem(placemark: MKPlacemark(coordinate: c))
+            item.name = station.rotulo
+            item.openInMaps(launchOptions: [MKLaunchOptionsDirectionsModeKey: MKLaunchOptionsDirectionsModeDriving])
+            return
+        case .googleMaps: link = "comgooglemaps://?daddr=\(c.latitude),\(c.longitude)&directionsmode=driving"
+        case .waze: link = "waze://?ll=\(c.latitude),\(c.longitude)&navigate=yes"
+        }
+        if let url = URL(string: link) { UIApplication.shared.open(url) }
     }
 }

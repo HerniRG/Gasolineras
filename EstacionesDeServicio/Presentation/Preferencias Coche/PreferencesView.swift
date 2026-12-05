@@ -2,77 +2,58 @@ import SwiftUI
 
 struct PreferencesView: View {
     @EnvironmentObject var viewModel: GasolinerasViewModel
-    @Environment(\.presentationMode) var presentationMode
+    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        NavigationView {
-            ScrollView {
-                VStack(spacing: 20) {
-                    // Sección de Depósito de Combustible
-                    SectionView(header: "Depósito de Combustible") {
-                        VStack(alignment: .leading) {
-                            Text("Litros del Depósito")
-                                .font(.headline)
-                            
-                            Slider(value: $viewModel.fuelTankLiters, in: 10...100, step: 1)
-                                .accentColor(.blue)
-                            
-                            Text("\(Int(viewModel.fuelTankLiters)) Litros")
-                                .font(.caption)
-                                .foregroundColor(.gray)
-                        }
-                        .padding()
-                        .background(Color.gray.opacity(0.1))
-                        .cornerRadius(10)
-                    }
-                    
-                    // Sección de Tipo de Combustible
-                    SectionView(header: "Tipo de Combustible") {
-                        Text("⚠️ **Nota:** Algunos combustibles pueden tener disponibilidad limitada en ciertas estaciones.")
-                            .font(.footnote)
-                            .foregroundColor(.secondary)
-                            .multilineTextAlignment(.leading)
-                            .padding(.horizontal)
-                        FuelSelectionGrid(selectedFuelType: $viewModel.selectedFuelType)
-                            .padding()
-                            .background(Color.gray.opacity(0.1))
-                            .cornerRadius(10)
-                    }
+        NavigationStack {
+            Form {
+                Section("Combustible") {
+                    FuelSelectionGrid(selectedFuelType: $viewModel.selectedFuelType)
+                        .listRowInsets(EdgeInsets(top: 8, leading: 0, bottom: 8, trailing: 0))
                 }
-                .padding()
+
+                Section {
+                    slider("Depósito", value: $viewModel.fuelTankLiters, range: 10...100, step: 1,
+                           text: "\(Int(viewModel.fuelTankLiters)) L")
+                    slider("Consumo", value: $viewModel.consumption, range: 3...20, step: 0.5,
+                           text: "\(viewModel.consumption.formatted()) L/100 km")
+                } header: {
+                    Text("Tu coche")
+                } footer: {
+                    Text("Se usan para calcular el coste de llenado y el coste real con desvío.")
+                }
+
+                Section("Datos") {
+                    if let updated = viewModel.lastUpdated {
+                        LabeledContent("Última actualización", value: updated.formatted(date: .abbreviated, time: .shortened))
+                    }
+                    Button("Actualizar precios ahora") { Task { await viewModel.refresh() } }
+                        .disabled(viewModel.isRefreshing)
+                    Text("Fuente: Ministerio para la Transición Ecológica y el Reto Demográfico.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
             }
             .navigationTitle("Preferencias")
-            .navigationBarItems(trailing: Button("Cerrar") {
-                presentationMode.wrappedValue.dismiss()
-            })
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Cerrar") { dismiss() }
+                }
+            }
+        }
+    }
+
+    private func slider(_ title: String, value: Binding<Double>, range: ClosedRange<Double>, step: Double, text: String) -> some View {
+        VStack(alignment: .leading) {
+            LabeledContent(title, value: text)
+            Slider(value: value, in: range, step: step)
+                .accessibilityLabel(title)
+                .accessibilityValue(text)
         }
     }
 }
 
-// Vista de Sección Reutilizable
-struct SectionView<Content: View>: View {
-    let header: String
-    let content: () -> Content
-    
-    init(header: String, @ViewBuilder content: @escaping () -> Content) {
-        self.header = header
-        self.content = content
-    }
-    
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text(header)
-                .font(.headline)
-            content()
-        }
-    }
-}
-
-struct PreferencesView_Previews: PreviewProvider {
-    @State static var selectedFuelType: FuelType? = .gasolina95
-    
-    static var previews: some View {
-        PreferencesView()
-            .environmentObject(GasolinerasViewModel())
-    }
+#Preview {
+    PreferencesView()
+        .environmentObject(GasolinerasViewModel())
 }

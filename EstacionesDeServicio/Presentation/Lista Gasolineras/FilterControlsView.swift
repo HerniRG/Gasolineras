@@ -2,48 +2,101 @@ import SwiftUI
 
 struct FilterControlsView: View {
     @EnvironmentObject var viewModel: GasolinerasViewModel
-    @State private var tempRadius: Double = 5.0 // Variable temporal para el slider
+    /// Orden y estado de los datos solo tienen sentido sobre la lista
+    var showsListOptions: Bool
+
+    private let radiusOptions: [Double] = [2, 5, 10, 25, 50, 100]
 
     var body: some View {
-        VStack(spacing: 10) {
-            // Segmented Control para opciones de ordenación
-            Picker("Ordenar por", selection: $viewModel.sortOption) {
-                ForEach(SortOption.allCases) { option in
-                    Text(option.rawValue).tag(option)
-                }
-            }
-            .pickerStyle(SegmentedPickerStyle())
-            
-            // Slider para el radio de búsqueda
-            VStack(alignment: .leading) {
-                Text("Radio: \(tempRadius, specifier: "%.2f") km")
-                    .font(.caption)
-                Slider(
-                    value: $tempRadius,
-                    in: 0...100,
-                    step: 2.5,
-                    onEditingChanged: { editing in
-                        if !editing {
-                            // Cuando el usuario suelta el slider, actualiza el radius en el ViewModel
-                            viewModel.radius = tempRadius
-                        }
+        VStack(spacing: 8) {
+            HStack(spacing: 8) {
+                Menu {
+                    Picker("Combustible", selection: $viewModel.selectedFuelType) {
+                        ForEach(viewModel.availableFuels) { Text($0.displayName).tag($0) }
                     }
-                )
-                .accentColor(.blue)
+                } label: {
+                    chip(viewModel.selectedFuelType.displayName, icon: "fuelpump.fill")
+                }
+
+                Menu {
+                    Picker("Radio", selection: $viewModel.radius) {
+                        ForEach(radiusOptions, id: \.self) { Text("\(Int($0)) km").tag($0) }
+                    }
+                } label: {
+                    chip("\(Int(viewModel.radius)) km", icon: "scope")
+                }
+
+                toggle("Abiertas", icon: "clock", isOn: $viewModel.onlyOpen)
+                toggle("Favoritas", icon: viewModel.showOnlyFavorites ? "heart.fill" : "heart", isOn: $viewModel.showOnlyFavorites)
+
+                Spacer(minLength: 0)
+            }
+
+            if showsListOptions {
+                Picker("Ordenar por", selection: $viewModel.sortOption) {
+                    ForEach(SortOption.allCases) { Text($0.rawValue).tag($0) }
+                }
+                .pickerStyle(.segmented)
+            }
+
+            if viewModel.isPartial {
+                Label(viewModel.isRefreshing ? "Mostrando tu zona. Cargando el resto de España…" : "Solo se ha podido cargar tu zona",
+                      systemImage: viewModel.isRefreshing ? "arrow.down.circle" : "wifi.exclamationmark")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+
+            if let updated = viewModel.lastUpdated {
+                HStack {
+                    if viewModel.refreshFailed {
+                        Label("No se pudo actualizar", systemImage: "wifi.exclamationmark")
+                            .foregroundStyle(.orange)
+                    }
+                    Text("Precios de \(updated, format: .relative(presentation: .named))")
+                    if viewModel.isRefreshing {
+                        ProgressView()
+                            .controlSize(.mini)
+                            .accessibilityLabel("Actualizando precios")
+                    }
+                    Spacer()
+                    if showsListOptions, let average = viewModel.averagePrice {
+                        Text("Media \(Format.price(average))")
+                    }
+                }
+                .font(.caption)
+                .foregroundStyle(.secondary)
             }
         }
-        .padding()
-        .background(
-            RoundedRectangle(cornerRadius: 10)
-                .fill(Color(UIColor.secondarySystemBackground))
-        )
-        .onAppear {
-            // Inicializa el tempRadius con el valor actual del ViewModel
-            self.tempRadius = viewModel.radius
+        .padding(.horizontal)
+        .padding(.vertical, 8)
+        .background(.bar)
+        // La barra de filtros no debe comerse la pantalla ni recortar sus etiquetas
+        .dynamicTypeSize(...DynamicTypeSize.xLarge)
+    }
+
+    private func toggle(_ title: String, icon: String, isOn: Binding<Bool>) -> some View {
+        Button { isOn.wrappedValue.toggle() } label: {
+            Image(systemName: icon)
+                .font(.subheadline.weight(.semibold))
+                .frame(width: 36, height: 36)
+                .foregroundStyle(isOn.wrappedValue ? Color.white : Color.accentColor)
+                .background(isOn.wrappedValue ? Color.accentColor : Color.accentColor.opacity(0.12), in: Circle())
         }
-        .onChange(of: viewModel.radius) { newRadius in
-            // Si el radius en el ViewModel cambia por otra causa, actualiza el tempRadius
-            self.tempRadius = newRadius
+        .buttonStyle(.plain)
+        .accessibilityLabel("Solo \(title.lowercased())")
+        .accessibilityAddTraits(isOn.wrappedValue ? .isSelected : [])
+    }
+
+    private func chip(_ title: String, icon: String) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: icon)
+            Text(title).lineLimit(1).minimumScaleFactor(0.75)
+            Image(systemName: "chevron.down").font(.caption2)
         }
+        .font(.subheadline.weight(.semibold))
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+        .background(Color.accentColor.opacity(0.12), in: Capsule())
     }
 }

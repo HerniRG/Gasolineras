@@ -1,434 +1,322 @@
 import Foundation
 import SwiftUI
-import Combine
 import MapKit
 
 @MainActor
 final class GasolinerasViewModel: NSObject, ObservableObject, @preconcurrency CLLocationManagerDelegate {
-    // MARK: - Variables de Filtro/Estado
-    @AppStorage("selectedFuelTypeRaw") private var selectedFuelTypeRaw: String = FuelType.gasolina95.rawValue
-    @Published var selectedFuelType: FuelType = .gasolina95 {
+    // MARK: - Preferencias
+    @Published var selectedFuelType: FuelType {
         didSet {
-            selectedFuelTypeRaw = selectedFuelType.rawValue
+            UserDefaults.standard.set(selectedFuelType.rawValue, forKey: "selectedFuelTypeRaw")
             updateFilteredGasolineras()
         }
     }
-    
-    @AppStorage("fuelTankLiters") private var fuelTankLitersRaw: Double = 50.0
-    @Published var fuelTankLiters: Double = 50.0 {
+
+    @Published var fuelTankLiters: Double {
         didSet {
-            fuelTankLitersRaw = fuelTankLiters
+            UserDefaults.standard.set(fuelTankLiters, forKey: "fuelTankLiters")
             updateFilteredGasolineras()
         }
     }
-    
-    @Published var gasolineras: [Gasolinera] = []
-    @Published var filteredGasolineras: [Gasolinera] = []
-    @Published var isLoading: Bool = true
-    @Published var errorMessage: String? = nil
-    @Published var searchText: String = ""
-    // Propiedades para la búsqueda global
-    @Published var globalSearchResults: [Gasolinera] = []
-    
-    @Published var currentCheapestIndex = 0
-    @Published var retryCount: Int = 0
-    private let maxRetries: Int = 3
-    
+
     @Published var sortOption: SortOption = .price {
+        didSet { updateFilteredGasolineras() }
+    }
+
+    /// Radio de búsqueda en kilómetros
+    @Published var radius: Double {
         didSet {
+            UserDefaults.standard.set(radius, forKey: "searchRadius")
             updateFilteredGasolineras()
         }
     }
-    
-    @Published var radius: Double = 5.0 {
+
+    /// Consumo del coche en litros cada 100 km
+    @Published var consumption: Double {
         didSet {
+            UserDefaults.standard.set(consumption, forKey: "consumption")
             updateFilteredGasolineras()
         }
     }
-    
-    @Published var region: MKCoordinateRegion
-    @Published var userLocation: CLLocationCoordinate2D?
-    
-    @Published var locationAuthorized: Bool = false
-    @Published var locationDenied: Bool = false
-    
+
+    @Published var onlyOpen = false {
+        didSet { updateFilteredGasolineras() }
+    }
+
+    @Published var showOnlyFavorites = false {
+        didSet { updateFilteredGasolineras() }
+    }
+
+    @Published private(set) var favoriteIDs: Set<String> {
+        didSet { UserDefaults.standard.set(Array(favoriteIDs), forKey: "favoriteIDs") }
+    }
+
+    // MARK: - Datos
+    /// Gasolineras que cumplen los filtros en todo el país, para el mapa
+    @Published private(set) var mapStations: [Gasolinera] = []
+    @Published private(set) var availableFuels: [FuelType] = FuelType.allCases
+    /// Solo se han descargado las provincias cercanas
+    @Published private(set) var isPartial = false
+    /// Cambia cada vez que varían los datos o los filtros
+    @Published private(set) var dataRevision = 0
+    @Published private(set) var gasolineras: [Gasolinera] = []
+    @Published private(set) var filteredGasolineras: [Gasolinera] = []
+    @Published private(set) var cheapestGasolineras: [Gasolinera] = []
+    @Published private(set) var cheapestIDs: Set<String> = []
+    @Published private(set) var averagePrice: Double?
+    @Published private(set) var lastUpdated: Date?
+    @Published private(set) var isLoading = true
+    @Published private(set) var isRefreshing = false
+    @Published private(set) var errorMessage: String?
+    /// Aviso no bloqueante cuando falla una actualización pero hay datos guardados
+    @Published private(set) var refreshFailed = false
+    @Published private(set) var globalSearchResults: [Gasolinera] = []
+
+    // MARK: - Ubicación
+    @Published private(set) var userLocation: CLLocationCoordinate2D?
+    @Published private(set) var locationAuthorized = false
+    @Published private(set) var locationDenied = false
+
+    /// Última región visible del mapa, para conservarla al volver de la lista
+    var lastMapRegion: MKCoordinateRegion?
+
     private let locationManager = CLLocationManager()
-    
-    @Published var minPrice: Double? = nil
-    @Published var cheapestGasolineras: [Gasolinera] = []
-    
-    @Published var showNotification: Bool = false
-    @Published var notificationText: String = ""
-    
+    private let refreshInterval: TimeInterval = 60 * 60
+    private var searchTask: Task<Void, Never>?
+    private var cacheLoaded = false
+    private var requestedNearby = false
+
     override init() {
-        self.region = MKCoordinateRegion(
-            center: CLLocationCoordinate2D(latitude: 40.4168, longitude: -3.7038),
-            span: MKCoordinateSpan(latitudeDelta: 0.02, longitudeDelta: 0.02)
-        )
+        let defaults = UserDefaults.standard
+        selectedFuelType = defaults.string(forKey: "selectedFuelTypeRaw").flatMap(FuelType.init(rawValue:)) ?? .gasolina95
+        fuelTankLiters = defaults.object(forKey: "fuelTankLiters") as? Double ?? 50
+        radius = defaults.object(forKey: "searchRadius") as? Double ?? 5
+        consumption = defaults.object(forKey: "consumption") as? Double ?? 6.5
+        favoriteIDs = Set(defaults.stringArray(forKey: "favoriteIDs") ?? [])
         super.init()
-        setupLocationManager()
-        self.selectedFuelType = FuelType(rawValue: selectedFuelTypeRaw) ?? .gasolina95
-        self.fuelTankLiters = fuelTankLitersRaw
-        
+
+        locationManager.delegate = self
+        locationManager.desiredAccuracy = kCLLocationAccuracyHundredMeters
+        locationManager.distanceFilter = 100
+
         NotificationCenter.default.addObserver(self, selector: #selector(appDidBecomeActive), name: UIApplication.didBecomeActiveNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(appWillResignActive), name: UIApplication.willResignActiveNotification, object: nil)
+
+        // La carga de datos no espera a la ubicación
+        Task { await loadInitialData() }
     }
 
     @objc private func appDidBecomeActive() {
-        if locationAuthorized {
-            locationManager.startUpdatingLocation()
-        }
+        checkAuthorizationStatus()
+        // El filtro de abiertas depende de la hora
+        if onlyOpen { updateFilteredGasolineras() }
+        if cacheLoaded { Task { await refreshIfStale() } }
     }
 
     @objc private func appWillResignActive() {
         locationManager.stopUpdatingLocation()
     }
-    
-    private func setupLocationManager() {
-        locationManager.delegate = self
-        locationManager.desiredAccuracy = kCLLocationAccuracyHundredMeters
-    }
-    
+
+    // MARK: - Permisos y ubicación
     func checkAuthorizationStatus() {
-        let status = CLLocationManager.authorizationStatus()
-        switch status {
-        case .authorizedAlways, .authorizedWhenInUse:
-            locationAuthorized = true
-            locationDenied = false
+        let status = locationManager.authorizationStatus
+        locationAuthorized = status == .authorizedWhenInUse || status == .authorizedAlways
+        locationDenied = status == .denied || status == .restricted
+        if locationAuthorized {
             locationManager.startUpdatingLocation()
-        case .denied, .restricted:
-            locationAuthorized = false
-            locationDenied = true
-        case .notDetermined:
-            locationAuthorized = false
-            locationDenied = false
-        @unknown default:
-            locationAuthorized = false
-            locationDenied = false
         }
     }
-    
+
     func requestLocationPermission() {
         locationManager.requestWhenInUseAuthorization()
     }
-    
+
     func openSettings() {
         guard let url = URL(string: UIApplication.openSettingsURLString) else { return }
-        if UIApplication.shared.canOpenURL(url) {
-            UIApplication.shared.open(url)
-        }
+        UIApplication.shared.open(url)
     }
-    
-    func requestLocationUpdate() {
-        locationManager.requestLocation()
-    }
-    
-    // MARK: - Delegados del LocationManager
+
     func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
         checkAuthorizationStatus()
     }
-    
+
     func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
-        guard let loc = locations.last else { return }
-        
-        self.retryCount = 0
-        DispatchQueue.main.async {
-            if self.userLocation == nil {
-                self.userLocation = loc.coordinate
-                self.region = MKCoordinateRegion(
-                    center: loc.coordinate,
-                    span: MKCoordinateSpan(latitudeDelta: 0.02, longitudeDelta: 0.02)
-                )
-                self.loadGasolineras()
-            } else {
-                self.userLocation = loc.coordinate
-                self.updateDistances()
-                self.updateFilteredGasolineras()
-            }
-        }
+        guard let location = locations.last else { return }
+        userLocation = location.coordinate
+        gasolineras = withDistances(gasolineras)
+        updateFilteredGasolineras()
+        loadNearbyIfFirstLaunch(location.coordinate)
     }
-    
+
     func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
-        if let clError = error as? CLError {
-            switch clError.code {
-            case .denied:
-                self.errorMessage = "Permisos de localización denegados. Actívalos en Ajustes."
-                self.isLoading = false
-            default:
-                if retryCount < maxRetries {
-                    retryCount += 1
-                    Task {
-                        try await Task.sleep(nanoseconds: 2 * 1_000_000_000)
-                        self.locationManager.startUpdatingLocation()
-                    }
-                } else {
-                    self.errorMessage = "No se pudo obtener la ubicación después de varios intentos."
-                    self.isLoading = false
-                }
-            }
-        } else {
-            self.errorMessage = "Error al obtener la ubicación: \(error.localizedDescription)"
-            self.isLoading = false
-        }
+        // Los datos siguen disponibles; CoreLocation vuelve a intentarlo por su cuenta
+        debugPrint("Error de localización: \(error.localizedDescription)")
     }
-    
+
     // MARK: - Carga de datos
-    func loadGasolineras() {
+    /// Muestra al instante lo guardado y actualiza después en segundo plano
+    private func loadInitialData() async {
+        if let snapshot = await StationStore.shared.load() {
+            apply(snapshot.stations, date: snapshot.savedAt)
+        }
+        cacheLoaded = true
+        if let userLocation { loadNearbyIfFirstLaunch(userLocation) }
+        await refreshIfStale()
+    }
+
+    /// Sin datos guardados, enseña primero la zona del usuario mientras llega el resto
+    private func loadNearbyIfFirstLaunch(_ coordinate: CLLocationCoordinate2D) {
+        guard cacheLoaded, lastUpdated == nil, !requestedNearby else { return }
+        requestedNearby = true
         Task {
+            let provinces = ProvinceIndex.nearest(to: coordinate)
+            guard let nearby = try? await APIService.shared.fetchGasolineras(provinces: provinces),
+                  lastUpdated == nil else { return }
+            isPartial = true
+            gasolineras = withDistances(nearby)
+            errorMessage = nil
+            isLoading = false
+            updateFilteredGasolineras()
+        }
+    }
+
+    private func refreshIfStale() async {
+        if let lastUpdated, Date().timeIntervalSince(lastUpdated) < refreshInterval { return }
+        await refresh()
+    }
+
+    func refresh() async {
+        guard !isRefreshing else { return }
+        isRefreshing = true
+        defer { isRefreshing = false }
+
+        do {
+            let result = try await APIService.shared.fetchGasolineras()
+            let now = Date()
+            apply(result, date: now)
             do {
-                if let lastUpdated = try SwiftDataManager.shared.getLastUpdatedDate(),
-                   Date().timeIntervalSince(lastUpdated) < 6 * 60 * 60 {
-                    let cachedGasolineras = try SwiftDataManager.shared.fetchGasolineras()
-                    self.gasolineras = cachedGasolineras
-                    self.updateDistances()
-                    self.updateFilteredGasolineras()
-                    self.isLoading = false
-                } else {
-                    try await fetchFromAPI()
-                }
+                try await StationStore.shared.save(result, at: now)
             } catch {
-                debugPrint("Error al acceder a la base de datos: \(error.localizedDescription)")
-                try? await fetchFromAPI()
+                debugPrint("No se pudo guardar la caché: \(error.localizedDescription)")
+            }
+        } catch {
+            if gasolineras.isEmpty {
+                errorMessage = error.localizedDescription
+                isLoading = false
+            } else {
+                refreshFailed = true
             }
         }
     }
-    
+
     func retryLoading() {
         errorMessage = nil
         isLoading = true
-        loadGasolineras()
+        Task { await refresh() }
     }
-    
-    private func fetchFromAPI() async throws {
-        isLoading = true
+
+    private func apply(_ stations: [Gasolinera], date: Date) {
+        gasolineras = withDistances(stations)
+        isPartial = false
+        lastUpdated = date
         errorMessage = nil
-        
-        do {
-            let result = try await APIService.shared.fetchGasolineras()
-            self.gasolineras = result
-            self.updateDistances()
-            self.updateFilteredGasolineras()
-            isLoading = false
-            
-            try await SwiftDataManager.shared.saveGasolineras(result)
-        } catch {
-            self.errorMessage = error.localizedDescription
-            self.isLoading = false
-        }
+        refreshFailed = false
+        isLoading = false
+        updateFilteredGasolineras()
     }
-    
-    // MARK: - Filtros y Ordenación
-    func updateFilteredGasolineras() {
-        var filtered = gasolineras
-        
-        if !searchText.isEmpty {
-            filtered = filtered.filter {
-                $0.rotulo.lowercased().contains(searchText.lowercased()) ||
-                $0.localidad.lowercased().contains(searchText.lowercased())
-            }
-        }
-        
-        filtered = filtered.filter { gasolinera in
-            gasolinera.price(for: selectedFuelType) != nil
-        }
-        
-        if let _ = userLocation {
-            let radiusInMeters = radius * 1000
-            filtered = filtered.filter { gasolinera in
-                if let distancia = gasolinera.distancia {
-                    return distancia <= radiusInMeters
-                }
-                return false
-            }
-        }
-        
-        switch sortOption {
-        case .price:
-            filtered.sort { (a, b) -> Bool in
-                let priceA = a.price(for: selectedFuelType) ?? Double.infinity
-                let priceB = b.price(for: selectedFuelType) ?? Double.infinity
-                
-                if priceA != priceB {
-                    return priceA < priceB
-                } else {
-                    let distanceA = a.distancia ?? Double.infinity
-                    let distanceB = b.distancia ?? Double.infinity
-                    return distanceA < distanceB
-                }
-            }
-        case .distance:
-            filtered.sort {
-                ($0.distancia ?? .infinity) < ($1.distancia ?? .infinity)
-            }
-        }
-        
-        self.filteredGasolineras = filtered
-        
-        if let min = filtered.compactMap({ $0.price(for: selectedFuelType) }).min() {
-            minPrice = min
-        } else {
-            minPrice = nil
-        }
-        
-        identifyCheapestGasolinera()
-    }
-    
-    func updateDistances() {
-        guard let userLocation = userLocation else { return }
-        let userCL = CLLocation(latitude: userLocation.latitude, longitude: userLocation.longitude)
-        
-        gasolineras = gasolineras.map { gasolinera in
-            var updated = gasolinera
-            if let lat = gasolinera.latitud, let lon = gasolinera.longitud {
-                let stationCL = CLLocation(latitude: lat, longitude: lon)
-                updated.distancia = userCL.distance(from: stationCL)
-            } else {
-                updated.distancia = nil
+
+    private func withDistances(_ stations: [Gasolinera]) -> [Gasolinera] {
+        guard let userLocation else { return stations }
+        let origin = CLLocation(latitude: userLocation.latitude, longitude: userLocation.longitude)
+        return stations.map { station in
+            var updated = station
+            if let lat = station.latitud, let lon = station.longitud {
+                updated.distancia = origin.distance(from: CLLocation(latitude: lat, longitude: lon))
             }
             return updated
         }
     }
-    
-    private func identifyCheapestGasolinera() {
-        let gasolinerasEnRadio = filteredGasolineras.filter { gasolinera in
-            if let distancia = gasolinera.distancia {
-                return distancia <= radius * 1000
-            }
-            return false
-        }
-        
-        if let minPrice = gasolinerasEnRadio.compactMap({ $0.price(for: selectedFuelType) }).min() {
-            self.cheapestGasolineras = gasolinerasEnRadio.filter { $0.price(for: selectedFuelType) == minPrice }
-        } else {
-            self.cheapestGasolineras = []
-        }
-    }
-    
-    func cycleCheapestGasolinera() -> (Gasolinera, Int)? {
-        guard !cheapestGasolineras.isEmpty else { return nil }
-        
-        let gasolinera = cheapestGasolineras[currentCheapestIndex]
-        let displayIndex = currentCheapestIndex + 1  // Índice 1-based para la notificación
-        
-        currentCheapestIndex = (currentCheapestIndex + 1) % cheapestGasolineras.count
-        
-        return (gasolinera, displayIndex)
-    }
-    
-    func calcularPromedioEnRadio(fuelType: FuelType? = nil) -> Double {
-        let tipoCombustible = fuelType ?? selectedFuelType
-        let precios = filteredGasolineras.compactMap { $0.price(for: tipoCombustible) }
 
-        guard !precios.isEmpty else { return 0.0 }
-        return precios.reduce(0.0, +) / Double(precios.count)
+    // MARK: - Filtros y ordenación
+    private var stationsInRadius: [Gasolinera] {
+        let limit = radius * 1000
+        return gasolineras.filter { ($0.distancia ?? .infinity) <= limit }
     }
-    
-    func updateCheapestGasolineraManually() {
-        identifyCheapestGasolinera()
+
+    private func updateFilteredGasolineras() {
+        let fuel = selectedFuelType
+        let now = Date()
+        let present = FuelType.allCases.filter { type in gasolineras.contains { $0.price(for: type) != nil } }
+        availableFuels = present.isEmpty ? FuelType.allCases : present
+
+        var matching = gasolineras.filter { $0.price(for: fuel) != nil }
+        if onlyOpen { matching = matching.filter { $0.isOpen(at: now) == true } }
+        mapStations = showOnlyFavorites ? matching.filter { favoriteIDs.contains($0.id) } : matching
+
+        // La media y el mejor precio se refieren siempre a lo que hay dentro del radio
+        let limit = radius * 1000
+        let nearby = matching.filter { ($0.distancia ?? .infinity) <= limit }
+        let prices = nearby.compactMap { $0.price(for: fuel) }
+        let minimum = prices.min()
+        averagePrice = prices.isEmpty ? nil : prices.reduce(0, +) / Double(prices.count)
+        cheapestGasolineras = nearby.filter { $0.price(for: fuel) == minimum }
+        cheapestIDs = Set(cheapestGasolineras.map(\.id))
+
+        // Las favoritas se muestran aunque estén fuera del radio
+        let list = showOnlyFavorites ? mapStations : nearby
+        filteredGasolineras = list.sorted { a, b in
+            let priceA = a.price(for: fuel) ?? .infinity, priceB = b.price(for: fuel) ?? .infinity
+            let distanceA = a.distancia ?? .infinity, distanceB = b.distancia ?? .infinity
+            switch sortOption {
+            case .price: return priceA != priceB ? priceA < priceB : distanceA < distanceB
+            case .distance: return distanceA < distanceB
+            case .realCost: return (realCost(of: a) ?? .infinity) < (realCost(of: b) ?? .infinity)
+            }
+        }
+        dataRevision += 1
     }
-    
-    // MARK: - Función para realizar la búsqueda global
-    // MARK: - Función para realizar la búsqueda global
+
+    /// Coste de llenar el depósito incluyendo el desvío; `nil` sin precio o sin ubicación
+    func realCost(of station: Gasolinera) -> Double? {
+        guard let price = station.price(for: selectedFuelType), let distance = station.distancia else { return nil }
+        return RefuelCost.total(price: price, liters: fuelTankLiters, distanceMeters: distance, consumption: consumption)
+    }
+
+    // MARK: - Favoritas
+    func toggleFavorite(_ station: Gasolinera) {
+        if favoriteIDs.remove(station.id) == nil { favoriteIDs.insert(station.id) }
+        updateFilteredGasolineras()
+    }
+
+    /// Medias dentro del radio para cada combustible
+    func averagesInRadius() -> [FuelType: Double] {
+        let nearby = stationsInRadius
+        var result: [FuelType: Double] = [:]
+        for fuel in FuelType.allCases {
+            let prices = nearby.compactMap { $0.price(for: fuel) }
+            if !prices.isEmpty { result[fuel] = prices.reduce(0, +) / Double(prices.count) }
+        }
+        return result
+    }
+
+    // MARK: - Búsqueda global
     func performGlobalSearch(query: String) {
-        if query.isEmpty {
+        searchTask?.cancel()
+        let terms = query.split(separator: " ").map(String.init)
+        guard !terms.isEmpty else {
             globalSearchResults = []
             return
         }
-        
-        // Filtrar gasolineras que contienen el término de búsqueda en rotulo, localidad, provincia o direccion
-        let lowercasedQuery = query.lowercased()
-        var filtered = gasolineras.filter { gasolinera in
-            return gasolinera.rotulo.lowercased().contains(lowercasedQuery) ||
-                   gasolinera.localidad.lowercased().contains(lowercasedQuery) ||
-                   gasolinera.provincia.lowercased().contains(lowercasedQuery) ||
-                   gasolinera.direccion.lowercased().contains(lowercasedQuery)
-        }
-        
-        // Ordenar las gasolineras filtradas por distancia (más cercana primero)
-        filtered.sort { a, b in
-            if let aDistance = a.distancia, let bDistance = b.distancia {
-                return aDistance < bDistance
-            } else if a.distancia != nil {
-                return true // Si solo a tiene distancia, va primero
-            } else {
-                return false // Si solo b tiene distancia o ninguna, b va primero
-            }
-        }
-        
-        // Asignar los resultados ordenados a globalSearchResults
-        globalSearchResults = filtered
-    }
+        let stations = gasolineras
 
-    
-    // MARK: - Funciones de Centrado
-    func centerOnUserLocation() {
-        guard let currentLocation = userLocation else {
-            debugPrint("Error: No se pudo obtener la ubicación actual del usuario.")
-            return
-        }
-        
-        let currentDelta = region.span.latitudeDelta
-        
-        DispatchQueue.main.async {
-            if currentDelta > 5.0 {
-                // Actualización inmediata sin animación
-                self.region = MKCoordinateRegion(
-                    center: currentLocation,
-                    span: MKCoordinateSpan(latitudeDelta: 1.0, longitudeDelta: 1.0)
-                )
-                // Programamos la animación unos décimas de segundo después
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
-                    withAnimation {
-                        self.region = MKCoordinateRegion(
-                            center: currentLocation,
-                            span: MKCoordinateSpan(latitudeDelta: 0.02, longitudeDelta: 0.02)
-                        )
-                    }
-                }
-            } else {
-                withAnimation {
-                    self.region = MKCoordinateRegion(
-                        center: currentLocation,
-                        span: MKCoordinateSpan(latitudeDelta: 0.02, longitudeDelta: 0.02)
-                    )
-                }
-            }
-        }
-    }
-    
-    func centerMapOnCheapestGasolineras() {
-        guard let (cheapestGas, displayIndex) = cycleCheapestGasolinera() else { return }
-        
-        let newRegion = MKCoordinateRegion(
-            center: cheapestGas.coordinate,
-            span: MKCoordinateSpan(
-                latitudeDelta: region.span.latitudeDelta,
-                longitudeDelta: region.span.longitudeDelta
-            )
-        )
-        
-        Task {
-            // Posponer las actualizaciones hasta la siguiente iteración
-            await Task.yield()
-            await MainActor.run {
-                withAnimation {
-                    self.region = newRegion
-                    if self.cheapestGasolineras.count > 1 {
-                        self.notificationText = "Gasolinera con el precio más bajo centrada (\(displayIndex) de \(self.cheapestGasolineras.count))"
-                    } else {
-                        self.notificationText = "Gasolinera con el precio más bajo centrada"
-                    }
-                    self.showNotification = true
-                }
-            }
-            
-            // Oculta la notificación a los 3 segundos
-            try await Task.sleep(nanoseconds: 3 * 1_000_000_000)
-            await MainActor.run {
-                withAnimation {
-                    self.showNotification = false
-                }
-            }
+        searchTask = Task {
+            // Espera breve para no buscar en cada pulsación
+            try? await Task.sleep(nanoseconds: 250_000_000)
+            if Task.isCancelled { return }
+            let results = await Task.detached(priority: .userInitiated) {
+                StationSearch.search(stations, terms: terms)
+            }.value
+            if !Task.isCancelled { globalSearchResults = results }
         }
     }
 }
