@@ -3,91 +3,69 @@ import SwiftUI
 
 struct OnboardingView: View {
     @EnvironmentObject var viewModel: GasolinerasViewModel
-    
+
     @AppStorage("onboardingCompleted") private var onboardingCompleted = false
-    
+
     @State private var selectedPage = 0
     @State private var selectedFuelType: FuelType = .gasolina95
-    @State private var fuelTankLitters: Double = 50
-    
+    @State private var fuelTankLiters: Double = 50
+
     var body: some View {
-        VStack {
-            TabView(selection: $selectedPage) {
-                
-                // 1) Primera pantalla: Introducción
-                IntroductionView {
-                    withAnimation {
-                        selectedPage += 1
-                    }
-                }
+        TabView(selection: $selectedPage) {
+            // 1) Introducción
+            IntroductionView { go(to: 1) }
                 .tag(0)
-                
-                // 2) Pantalla de Activación de GPS
-                GPSActivationView {
-                    withAnimation {
-                        selectedPage += 1
-                    }
-                }
+
+            // 2) Ubicación (opcional)
+            GPSActivationView { go(to: 2) }
                 .tag(1)
-                
-                // 3) Pantalla de Selección de Combustible
-                FuelSelectionView(selectedFuelType: $selectedFuelType, fuelTankLiters: $fuelTankLitters) {
-                    viewModel.selectedFuelType = selectedFuelType
-                    viewModel.fuelTankLiters = fuelTankLitters
-                    onboardingCompleted = true
-                }
-                .tag(2)
+
+            // 3) Combustible y depósito
+            FuelSelectionView(selectedFuelType: $selectedFuelType, fuelTankLiters: $fuelTankLiters) {
+                viewModel.selectedFuelType = selectedFuelType
+                viewModel.fuelTankLiters = fuelTankLiters
+                onboardingCompleted = true
             }
-            .tabViewStyle(PageTabViewStyle(indexDisplayMode: .never)) // Ocultar los indicadores de página por defecto
-            
-            // Indicadores de Página Personalizados
-            HStack(spacing: 8) {
-                ForEach(0..<3) { index in
-                    Circle()
-                        .fill(index == selectedPage ? Color.blue : Color.gray.opacity(0.5))
-                        .frame(width: 10, height: 10)
-                }
-            }
-            .padding(.top, 10)
-            .padding(.bottom, 20) // Añade padding para separar de los botones
+            .tag(2)
         }
+        .tabViewStyle(.page(indexDisplayMode: .always))
+        .indexViewStyle(.page(backgroundDisplayMode: .always))
         .onAppear {
-            // Chequeamos estado de permisos
-            viewModel.checkAuthorizationStatus()
-            
-            // Si vuelves de Ajustes, refrescar de nuevo
-            NotificationCenter.default.addObserver(
-                forName: UIApplication.willEnterForegroundNotification,
-                object: nil,
-                queue: .main
-            ) { _ in
-                viewModel.checkAuthorizationStatus()
-            }
+            // Los puntos blancos por defecto apenas se ven sobre fondo claro
+            UIPageControl.appearance().currentPageIndicatorTintColor = .systemGreen
+            UIPageControl.appearance().pageIndicatorTintColor = .systemGray3
         }
-        
-        // Bloqueamos avanzar si no hay permisos
-        .onChange(of: selectedPage) { newPage in
-            if newPage > 1 && !viewModel.locationAuthorized {
-                withAnimation {
-                    selectedPage = 1
-                }
-            }
+        // Al conceder el permiso se avanza solo
+        .onChange(of: viewModel.locationAuthorized) { _, authorized in
+            if authorized && selectedPage == 1 { go(to: 2) }
         }
-        
-        // Si acaban de concederse permisos, avanzar automáticamente
-        .onChange(of: viewModel.locationAuthorized) { authorized in
-            if authorized && selectedPage < 2 {
-                withAnimation {
-                    selectedPage = 2
-                }
-            }
-        }
+    }
+
+    private func go(to page: Int) {
+        withAnimation { selectedPage = page }
     }
 }
 
-struct OnboardingView_Previews: PreviewProvider {
-    static var previews: some View {
-        OnboardingView()
-            .environmentObject(GasolinerasViewModel())
+/// Botón principal común a las pantallas de bienvenida
+struct OnboardingButton: View {
+    let title: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Text(title)
+                .font(.headline)
+                .frame(maxWidth: .infinity)
+        }
+        .buttonStyle(.borderedProminent)
+        .buttonBorderShape(.capsule)
+        .controlSize(.large)
+        .tint(.green)
+        .padding(.horizontal)
     }
+}
+
+#Preview {
+    OnboardingView()
+        .environmentObject(GasolinerasViewModel())
 }

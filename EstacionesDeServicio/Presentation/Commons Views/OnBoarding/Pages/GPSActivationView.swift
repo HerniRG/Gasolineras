@@ -4,64 +4,51 @@ import Lottie
 struct GPSActivationView: View {
     @EnvironmentObject var viewModel: GasolinerasViewModel
     var onNext: () -> Void // Closure para avanzar a la siguiente página
-    
+
     var body: some View {
-        VStack(spacing: 20) {
-            Text("Activa el GPS")
-                .font(.largeTitle)
-                .fontWeight(.bold)
-            
-            Text("Esta aplicación requiere acceso a tu ubicación para mostrar las gasolineras más cercanas.")
-                .multilineTextAlignment(.center)
-                .padding()
-            
+        VStack(spacing: 16) {
+            Spacer(minLength: 0)
             LottieView(animation: .named("gps"))
                 .looping()
-                .frame(height: 300)
-            
-            Spacer()
-            
+                .frame(maxHeight: 280)
+                .accessibilityHidden(true)
+            Text("Tu ubicación")
+                .font(.largeTitle.bold())
+            Text("La usamos para ordenar las gasolineras por cercanía y calcular el mejor precio a tu alrededor.")
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
             if viewModel.locationDenied {
-                Text("Permisos denegados. Actívalos desde Configuración.")
-                    .foregroundColor(.red)
+                Text("Permiso denegado. Puedes activarlo en Ajustes.")
+                    .font(.footnote)
+                    .foregroundStyle(.red)
                     .multilineTextAlignment(.center)
-                    .padding()
             }
-            
-            Button(action: {
-                if viewModel.locationDenied {
-                    // El usuario ya ha denegado permisos: ir a Ajustes
+            Spacer(minLength: 0)
+            OnboardingButton(title: title) {
+                if viewModel.locationAuthorized {
+                    onNext()
+                } else if viewModel.locationDenied {
                     viewModel.openSettings()
-                } else if viewModel.locationAuthorized {
-                    // Permisos concedidos: avanzar a la siguiente página
-                    onNext() // Llamada al closure
                 } else {
-                    // Pedir permisos
                     viewModel.requestLocationPermission()
                 }
-            }) {
-                Text(
-                    viewModel.locationAuthorized
-                    ? "Permiso Concedido ✅"
-                    : (viewModel.locationDenied ? "Abrir Configuración" : "Activar GPS")
-                )
-                .padding()
-                .frame(maxWidth: .infinity)
-                .background(viewModel.locationAuthorized ? Color.green : Color.blue)
-                .foregroundColor(.white)
-                .cornerRadius(8)
             }
-            .padding(.horizontal)
+            Button("Ahora no", action: onNext)
+                .foregroundStyle(.secondary)
+                .opacity(viewModel.locationAuthorized ? 0 : 1)
+                .disabled(viewModel.locationAuthorized)
         }
         .padding()
+        .padding(.bottom, 44)
+    }
+
+    private var title: String {
+        if viewModel.locationAuthorized { return "Continuar" }
+        return viewModel.locationDenied ? "Abrir Ajustes" : "Activar ubicación"
     }
 }
 
-struct GPSActivationView_Previews: PreviewProvider {
-    static var previews: some View {
-        GPSActivationView {
-            debugPrint("Avanzar a la siguiente página")
-        }
+#Preview {
+    GPSActivationView { }
         .environmentObject(GasolinerasViewModel())
-    }
 }

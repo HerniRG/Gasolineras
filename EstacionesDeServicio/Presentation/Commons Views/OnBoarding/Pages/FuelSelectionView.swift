@@ -35,19 +35,8 @@ struct FuelSelectionView: View {
 
                 Spacer(minLength: 20) // Añadir un poco de espacio antes del botón
 
-                Button(action: {
-                    onFinish()
-                }) {
-                    Text("Finalizar")
-                        .font(.headline)
-                        .padding()
-                        .frame(maxWidth: .infinity)
-                        .background(Color.green)
-                        .foregroundColor(.white)
-                        .cornerRadius(8)
-                }
-                .padding(.horizontal)
-                .padding(.bottom) // Añadir padding inferior si es necesario
+                OnboardingButton(title: "Finalizar", action: onFinish)
+                    .padding(.bottom, 44)
             }
             .padding() // Padding general
         }

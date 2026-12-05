@@ -3,46 +3,28 @@ import Lottie
 
 struct IntroductionView: View {
     var onNext: () -> Void
-    
+
     var body: some View {
-        VStack(spacing: 20) {
-            Text("Bienvenido a Tu Gasolinera")
-                .font(.largeTitle)
-                .fontWeight(.bold)
-                .multilineTextAlignment(.center)
-            
-            Text("Encuentra las gasolineras más cercanas y ahorra en cada repostaje.")
-                .multilineTextAlignment(.center)
-                .padding()
-            
+        VStack(spacing: 16) {
+            Spacer(minLength: 0)
             LottieView(animation: .named("welcome"))
                 .looping()
-                .frame(height: 300)
-            
-            Spacer()
-            
-            Button(action: {
-                withAnimation {
-                    onNext()
-                }
-            }) {
-                Text("Siguiente")
-                    .padding()
-                    .frame(maxWidth: .infinity)
-                    .background(Color.blue)
-                    .foregroundColor(.white)
-                    .cornerRadius(8)
-            }
-            .padding(.horizontal)
+                .frame(maxHeight: 280)
+                .accessibilityHidden(true)
+            Text("Bienvenido a Tu Gasolinera")
+                .font(.largeTitle.bold())
+                .multilineTextAlignment(.center)
+            Text("Encuentra las gasolineras más cercanas y ahorra en cada repostaje.")
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+            Spacer(minLength: 0)
+            OnboardingButton(title: "Empezar", action: onNext)
         }
         .padding()
+        .padding(.bottom, 44)
     }
 }
 
-struct IntroductionView_Previews: PreviewProvider {
-    static var previews: some View {
-        IntroductionView {
-            debugPrint("Siguiente presionado")
-        }
-    }
+#Preview {
+    IntroductionView { }
 }
