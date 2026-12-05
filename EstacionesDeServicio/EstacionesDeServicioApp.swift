@@ -1,13 +1,29 @@
 import SwiftUI
 import FirebaseCore
+import UserNotifications
 
 
-class AppDelegate: NSObject, UIApplicationDelegate {
+class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
     
     func application(_ application: UIApplication,
                      didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey : Any]? = nil) -> Bool {
         FirebaseApp.configure()
+        UNUserNotificationCenter.current().delegate = self
         return true
+    }
+
+    /// Los avisos también se muestran con la app abierta
+    @MainActor
+    func userNotificationCenter(_ center: UNUserNotificationCenter,
+                                willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
+        [.banner, .sound]
+    }
+
+    /// Al tocar un aviso se abre la ficha de la gasolinera
+    @MainActor
+    func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
+        guard let id = response.notification.request.content.userInfo["stationID"] as? String else { return }
+        await UIApplication.shared.open(DeepLink.station(id))
     }
 }
 
@@ -15,12 +31,21 @@ class AppDelegate: NSObject, UIApplicationDelegate {
 struct EstacionesDeServicioApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) var delegate
     @StateObject var viewModel = GasolinerasViewModel() // Crear una única instancia del ViewModel
-    @AppStorage("onboardingCompleted") private var onboardingCompleted = false
+    @Environment(\.scenePhase) private var scenePhase
     
     var body: some Scene {
         WindowGroup {
             RootView()
                 .environmentObject(viewModel) // Pasar el ViewModel al entorno
+                .onOpenURL { url in
+                    if let id = DeepLink.stationID(from: url) { viewModel.openStation(id) }
+                }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .background { PriceAlerts.schedule() }
+        }
+        .backgroundTask(.appRefresh(PriceAlerts.taskID)) {
+            await PriceAlerts.check()
         }
     }
 }

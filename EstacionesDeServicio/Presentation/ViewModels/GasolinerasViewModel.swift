@@ -1,6 +1,7 @@
 import Foundation
 import SwiftUI
 import MapKit
+import WidgetKit
 
 @MainActor
 final class GasolinerasViewModel: NSObject, ObservableObject, @preconcurrency CLLocationManagerDelegate {
@@ -19,8 +20,11 @@ final class GasolinerasViewModel: NSObject, ObservableObject, @preconcurrency CL
         }
     }
 
-    @Published var sortOption: SortOption = .price {
-        didSet { updateFilteredGasolineras() }
+    @Published var sortOption: SortOption {
+        didSet {
+            UserDefaults.standard.set(sortOption.rawValue, forKey: "sortOption")
+            updateFilteredGasolineras()
+        }
     }
 
     /// Radio de búsqueda en kilómetros
@@ -39,8 +43,11 @@ final class GasolinerasViewModel: NSObject, ObservableObject, @preconcurrency CL
         }
     }
 
-    @Published var onlyOpen = false {
-        didSet { updateFilteredGasolineras() }
+    @Published var onlyOpen: Bool {
+        didSet {
+            UserDefaults.standard.set(onlyOpen, forKey: "onlyOpen")
+            updateFilteredGasolineras()
+        }
     }
 
     @Published var showOnlyFavorites = false {
@@ -72,7 +79,14 @@ final class GasolinerasViewModel: NSObject, ObservableObject, @preconcurrency CL
     @Published private(set) var refreshFailed = false
     @Published private(set) var globalSearchResults: [Gasolinera] = []
 
+    /// Gasolinera que se ha pedido abrir desde el widget o un aviso
+    @Published var linkedStation: Gasolinera?
+    private var pendingStationID: String?
+
     // MARK: - Ubicación
+    /// Sitio que se está explorando en lugar de la ubicación del usuario
+    @Published private(set) var place: Place?
+    var referenceLocation: CLLocationCoordinate2D? { place?.coordinate ?? userLocation }
     @Published private(set) var userLocation: CLLocationCoordinate2D?
     @Published private(set) var locationAuthorized = false
     @Published private(set) var locationDenied = false
@@ -93,6 +107,8 @@ final class GasolinerasViewModel: NSObject, ObservableObject, @preconcurrency CL
         radius = defaults.object(forKey: "searchRadius") as? Double ?? 5
         consumption = defaults.object(forKey: "consumption") as? Double ?? 6.5
         favoriteIDs = Set(defaults.stringArray(forKey: "favoriteIDs") ?? [])
+        sortOption = defaults.string(forKey: "sortOption").flatMap(SortOption.init(rawValue:)) ?? .price
+        onlyOpen = defaults.bool(forKey: "onlyOpen")
         super.init()
 
         locationManager.delegate = self
@@ -143,6 +159,9 @@ final class GasolinerasViewModel: NSObject, ObservableObject, @preconcurrency CL
     func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
         guard let location = locations.last else { return }
         userLocation = location.coordinate
+        // Siri y el widget buscan alrededor de la última ubicación conocida
+        UserDefaults.standard.set(location.coordinate.latitude, forKey: "lastLatitude")
+        UserDefaults.standard.set(location.coordinate.longitude, forKey: "lastLongitude")
         gasolineras = withDistances(gasolineras)
         updateFilteredGasolineras()
         loadNearbyIfFirstLaunch(location.coordinate)
@@ -226,11 +245,11 @@ final class GasolinerasViewModel: NSObject, ObservableObject, @preconcurrency CL
     }
 
     private func withDistances(_ stations: [Gasolinera]) -> [Gasolinera] {
-        guard let userLocation else { return stations }
-        let origin = CLLocation(latitude: userLocation.latitude, longitude: userLocation.longitude)
+        let origin = referenceLocation.map { CLLocation(latitude: $0.latitude, longitude: $0.longitude) }
         return stations.map { station in
             var updated = station
-            if let lat = station.latitud, let lon = station.longitud {
+            updated.distancia = nil
+            if let origin, let lat = station.latitud, let lon = station.longitud {
                 updated.distancia = origin.distance(from: CLLocation(latitude: lat, longitude: lon))
             }
             return updated
@@ -274,12 +293,76 @@ final class GasolinerasViewModel: NSObject, ObservableObject, @preconcurrency CL
             }
         }
         dataRevision += 1
+        publishToWidget()
+        resolvePendingStation()
+        // Los precios que el usuario ya ha visto no generan aviso
+        if let lastUpdated, Date().timeIntervalSince(lastUpdated) < refreshInterval {
+            PriceAlerts.remember(favoriteStations, fuel: fuel)
+        }
     }
 
     /// Coste de llenar el depósito incluyendo el desvío; `nil` sin precio o sin ubicación
     func realCost(of station: Gasolinera) -> Double? {
         guard let price = station.price(for: selectedFuelType), let distance = station.distancia else { return nil }
         return RefuelCost.total(price: price, liters: fuelTankLiters, distanceMeters: distance, consumption: consumption)
+    }
+
+    // MARK: - Explorar otro sitio
+    func explore(_ newPlace: Place?) {
+        guard newPlace != place else { return }
+        lastMapRegion = nil
+        showOnlyFavorites = false
+        place = newPlace
+        gasolineras = withDistances(gasolineras)
+        updateFilteredGasolineras()
+    }
+
+    // MARK: - Enlaces
+    func openStation(_ id: String) {
+        pendingStationID = id
+        resolvePendingStation()
+    }
+
+    private func resolvePendingStation() {
+        guard let id = pendingStationID, let station = gasolineras.first(where: { $0.id == id }) else { return }
+        pendingStationID = nil
+        linkedStation = station
+    }
+
+    // MARK: - Widget y avisos
+    var favoriteStations: [Gasolinera] {
+        gasolineras.filter { favoriteIDs.contains($0.id) }
+    }
+
+    private func publishToWidget() {
+        guard let lastUpdated else { return }
+        let fuel = selectedFuelType
+        let previous = WidgetSnapshot.load()
+        // Explorar otro sitio no debe cambiar el "cerca de ti" del widget
+        let nearby: [WidgetSnapshot.Station]
+        if place == nil, userLocation != nil {
+            nearby = cheapestNearUser(fuel)
+        } else {
+            nearby = previous?.fuel == fuel.rawValue ? previous?.nearby ?? [] : []
+        }
+        let favorites = favoriteStations.compactMap { station in
+            station.price(for: fuel).map { WidgetSnapshot.Station(station, price: $0) }
+        }
+        .sorted { $0.price < $1.price }
+        let snapshot = WidgetSnapshot(fuel: fuel.rawValue, radius: radius, updated: lastUpdated,
+                                      nearby: nearby, favorites: Array(favorites.prefix(5)))
+        guard !snapshot.hasSameContent(as: previous) else { return }
+        snapshot.save()
+        WidgetCenter.shared.reloadAllTimelines()
+    }
+
+    private func cheapestNearUser(_ fuel: FuelType) -> [WidgetSnapshot.Station] {
+        let limit = radius * 1000
+        return gasolineras
+            .filter { ($0.distancia ?? .infinity) <= limit }
+            .compactMap { station in station.price(for: fuel).map { WidgetSnapshot.Station(station, price: $0) } }
+            .sorted { $0.price != $1.price ? $0.price < $1.price : ($0.distance ?? 0) < ($1.distance ?? 0) }
+            .prefix(3).map { $0 }
     }
 
     // MARK: - Favoritas
