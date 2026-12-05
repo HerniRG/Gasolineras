@@ -37,29 +37,22 @@ actor PriceHistoryService {
         // Pocas peticiones a la vez para no saturar el servicio
         for start in stride(from: 0, to: missing.count, by: 5) {
             try Task.checkCancellation()
-            let batch = missing[start..<min(start + 5, missing.count)]
-            await withTaskGroup(of: (String, Result<[String: Double], Error>).self) { group in
-                for day in batch {
-                    group.addTask {
-                        do {
-                            return (day, .success(try await APIService.shared.fetchHistoricPrices(day: day, municipality: municipality, product: product)))
-                        } catch {
-                            return (day, .failure(error))
-                        }
-                    }
-                }
-                for await (day, result) in group {
-                    switch result {
-                    case .success(let prices) where !prices.isEmpty: stored[day] = prices
-                    case .success: break
-                    case .failure(let error): failure = error
-                    }
+            let batch = Array(missing[start..<min(start + 5, missing.count)])
+            let results = await concurrentResults(batch) { day in
+                try await APIService.shared.fetchHistoricPrices(day: day, municipality: municipality, product: product)
+            }
+            for (day, result) in zip(batch, results) {
+                switch result {
+                case .success(let prices) where !prices.isEmpty: stored[day] = prices
+                case .success: break
+                case .failure(let error): failure = error
                 }
             }
         }
 
         // Solo se conservan los días que todavía interesan
-        let wanted = Set(dates.map(Self.formatter.string(from:)))
+        let wanted = Set((1...max(days, 30)).compactMap { calendar.date(byAdding: .day, value: -$0, to: today) }
+            .map(Self.formatter.string(from:)))
         stored = stored.filter { wanted.contains($0.key) }
         try? JSONEncoder().encode(stored).write(to: url, options: .atomic)
 

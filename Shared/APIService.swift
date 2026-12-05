@@ -1,6 +1,6 @@
 import Foundation
 
-final class APIService {
+final class APIService: Sendable {
     static let shared = APIService()
     private init() {}
 
@@ -13,12 +13,10 @@ final class APIService {
 
     /// Varias provincias en paralelo: mucho más ligero que el listado nacional
     func fetchGasolineras(provinces: [String]) async throws -> [Gasolinera] {
-        try await withThrowingTaskGroup(of: [Gasolinera].self) { group in
-            for id in provinces {
-                group.addTask { try await self.fetch(self.baseURL + "FiltroProvincia/" + id) }
-            }
-            return try await group.reduce(into: []) { $0 += $1 }
+        let results = await concurrentResults(provinces) { id in
+            try await self.fetch(self.baseURL + "FiltroProvincia/" + id)
         }
+        return try results.flatMap { try $0.get() }
     }
 
     /// Precios actuales de un municipio
@@ -66,5 +64,21 @@ final class APIService {
         }
 
         return data
+    }
+}
+
+/// Ejecuta las operaciones a la vez y devuelve los resultados en el mismo orden.
+/// No usa `TaskGroup`: en iOS 27.2 abortaba la app con "Pure virtual function called".
+func concurrentResults<Input: Sendable, Output: Sendable>(
+    _ inputs: [Input],
+    _ operation: @escaping @Sendable (Input) async throws -> Output
+) async -> [Result<Output, Error>] {
+    let tasks = inputs.map { input in Task { try await operation(input) } }
+    return await withTaskCancellationHandler {
+        var results: [Result<Output, Error>] = []
+        for task in tasks { results.append(await task.result) }
+        return results
+    } onCancel: {
+        tasks.forEach { $0.cancel() }
     }
 }
