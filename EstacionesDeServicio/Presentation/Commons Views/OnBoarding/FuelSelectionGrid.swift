@@ -19,11 +19,8 @@ struct FuelSelectionGrid: View {
                 }) {
                     VStack(spacing: 6) { // Espaciado reducido
                         // Ícono representativo de cada combustible
-                        Image(systemName: iconName(for: fuel))
-                            .resizable()
-                            .scaledToFit()
-                            .frame(width: iconSize, height: iconSize)
-                            .foregroundColor(selectedFuelType == fuel ? .white : color(for: fuel))
+                        MDIcon(name: fuel.iconName, size: iconSize)
+                            .foregroundStyle(selectedFuelType == fuel ? Color.white : fuel.color)
                         
                         Text(fuel.displayName)
                             .font(.caption) // Fuente más pequeña
@@ -35,11 +32,11 @@ struct FuelSelectionGrid: View {
                     }
                     .padding(6) // Padding reducido
                     .frame(maxWidth: .infinity, minHeight: 100) // Altura mínima ajustada
-                    .background(selectedFuelType == fuel ? color(for: fuel) : Color.gray.opacity(0.2))
+                    .background(selectedFuelType == fuel ? fuel.selectionColor : Color.gray.opacity(0.2))
                     .cornerRadius(8)
                     .overlay(
                         RoundedRectangle(cornerRadius: 8)
-                            .stroke(selectedFuelType == fuel ? color(for: fuel) : Color.gray.opacity(0.2), lineWidth: 1)
+                            .stroke(selectedFuelType == fuel ? fuel.selectionColor : Color.gray.opacity(0.2), lineWidth: 1)
                     )
                 }
                 .buttonStyle(PlainButtonStyle())
@@ -64,42 +61,6 @@ struct FuelSelectionGrid: View {
     // Tamaño fijo para los íconos, ajustable según preferencia
     var iconSize: CGFloat {
         horizontalSizeClass == .compact ? 30 : 35
-    }
-    
-    // Asigna un color específico a cada tipo de combustible
-    func color(for fuel: FuelType) -> Color {
-        switch fuel {
-        case .gasolina95, .gasolina98, .gasoleoA, .gasoleoPremium:
-            return Color.red
-        case .glp:
-            return Color.orange
-        case .gnc, .gnl:
-            return Color.green
-        case .hidrogeno:
-            return Color.blue
-        case .bioetanol, .biodiesel:
-            return Color.purple
-        case .esterMetilico:
-            return Color.teal
-        }
-    }
-    
-    // Asigna íconos a cada tipo de combustible
-    func iconName(for fuel: FuelType) -> String {
-        switch fuel {
-        case .gasolina95, .gasolina98, .gasoleoA, .gasoleoPremium:
-            return "fuelpump.fill"
-        case .glp:
-            return "flame.fill"
-        case .gnc, .gnl:
-            return "leaf.fill" // Ícono representativo genérico para GNC/GNL
-        case .hidrogeno:
-            return "bolt.fill" // Ícono genérico para Hidrógeno
-        case .bioetanol, .biodiesel:
-            return "drop.fill" // Ícono genérico para Bioetanol/Biodiesel
-        case .esterMetilico:
-            return "hexagon.fill" // Ícono genérico para Éster Metílico
-        }
     }
 }
 

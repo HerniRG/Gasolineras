@@ -5,7 +5,7 @@ struct FilterControlsView: View {
     /// Orden y estado de los datos solo tienen sentido sobre la lista
     var showsListOptions: Bool
 
-    private let radiusOptions: [Double] = [2, 5, 10, 25, 50, 100]
+    static let radiusOptions: [Double] = [2, 5, 10, 25, 50, 100]
 
     var body: some View {
         VStack(spacing: 8) {
@@ -15,21 +15,31 @@ struct FilterControlsView: View {
                         ForEach(viewModel.availableFuels) { Text($0.displayName).tag($0) }
                     }
                 } label: {
-                    chip(viewModel.selectedFuelType.displayName, icon: "fuelpump.fill")
+                    chip(viewModel.selectedFuelType.displayName) { MDIcon(name: viewModel.selectedFuelType.iconName, size: 18) }
                 }
 
                 Menu {
                     Picker("Radio", selection: $viewModel.radius) {
-                        ForEach(radiusOptions, id: \.self) { Text("\(Int($0)) km").tag($0) }
+                        ForEach(Self.radiusOptions, id: \.self) { Text("\(Int($0)) km").tag($0) }
                     }
                 } label: {
-                    chip("\(Int(viewModel.radius)) km", icon: "scope")
+                    chip("\(Int(viewModel.radius)) km") { Image(systemName: "scope") }
                 }
 
                 toggle("Abiertas", icon: "clock", isOn: $viewModel.onlyOpen)
                 toggle("Favoritas", icon: viewModel.showOnlyFavorites ? "heart.fill" : "heart", isOn: $viewModel.showOnlyFavorites)
 
                 Spacer(minLength: 0)
+            }
+
+            if let place = viewModel.place {
+                HStack {
+                    Label("Cerca de \(place.name)", systemImage: "mappin.and.ellipse")
+                        .lineLimit(1)
+                    Spacer()
+                    Button("Volver a mi zona") { viewModel.explore(nil) }
+                }
+                .font(.subheadline)
             }
 
             if showsListOptions {
@@ -88,9 +98,9 @@ struct FilterControlsView: View {
         .accessibilityAddTraits(isOn.wrappedValue ? .isSelected : [])
     }
 
-    private func chip(_ title: String, icon: String) -> some View {
+    private func chip<Icon: View>(_ title: String, @ViewBuilder icon: () -> Icon) -> some View {
         HStack(spacing: 6) {
-            Image(systemName: icon)
+            icon()
             Text(title).lineLimit(1).minimumScaleFactor(0.75)
             Image(systemName: "chevron.down").font(.caption2)
         }
