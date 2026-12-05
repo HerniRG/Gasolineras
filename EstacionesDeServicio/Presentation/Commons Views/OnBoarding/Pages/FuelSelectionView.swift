@@ -3,42 +3,42 @@ import SwiftUI
 struct FuelSelectionView: View {
     @Binding var selectedFuelType: FuelType
     @Binding var fuelTankLiters: Double
+    @Binding var consumption: Double
     var onFinish: () -> Void
 
     var body: some View {
-        ScrollView { // Añadir ScrollView aquí
-            VStack(spacing: 10) {
-                Text("Selecciona tu combustible y depósito")
-                    .font(.largeTitle)
-                    .fontWeight(.bold)
-                    .multilineTextAlignment(.center)
-                    .padding(.top) // Añadir padding superior si es necesario
+        VStack(spacing: 8) {
+            ScrollView {
+                VStack(spacing: 10) {
+                    Text("Tu combustible y vehículo")
+                        .font(.title.bold())
+                        .multilineTextAlignment(.center)
+                        .padding(.top)
 
-                Text("Elige el tipo de combustible que usas más frecuentemente y capacidad de depósito.")
-                    .multilineTextAlignment(.center)
-                    .padding(.horizontal)
+                    Text("Elige el que repostas habitualmente. Podrás cambiarlo cuando quieras.")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal)
 
-                // Nota Informativa sobre la Disponibilidad de Combustibles
-                Text("⚠️ **Nota:** Algunos combustibles pueden tener disponibilidad limitada en ciertas estaciones.")
-                    .font(.footnote)
-                    .foregroundColor(.secondary)
-                    .multilineTextAlignment(.center)
-                    .padding(.horizontal)
+                    // Cuadrícula de Selección
+                    FuelSelectionGrid(selectedFuelType: $selectedFuelType)
 
-                // Cuadrícula de Selección
-                FuelSelectionGrid(selectedFuelType: $selectedFuelType)
-                    .padding(.horizontal)
-
-                // Integración de DepositSliderView con Padding Horizontal
-                DepositSliderView(fuelTankLiters: $fuelTankLiters)
-                    .padding(.horizontal)
-
-                Spacer(minLength: 20) // Añadir un poco de espacio antes del botón
-
-                OnboardingButton(title: "Finalizar", action: onFinish)
-                    .padding(.bottom, 44)
+                    Text("¿Qué vehículo tienes?")
+                        .font(.headline)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.top, 8)
+                    VehicleDataView(liters: $fuelTankLiters, consumption: $consumption)
+                }
+                .padding(.horizontal)
+                .padding(.bottom)
             }
-            .padding() // Padding general
+            .scrollDismissesKeyboard(.interactively)
+
+            // El botón queda fijo, por encima de los puntos de página
+            OnboardingButton(title: "Siguiente", action: onFinish)
+                .padding(.horizontal)
+                .padding(.bottom, 60)
         }
     }
 }

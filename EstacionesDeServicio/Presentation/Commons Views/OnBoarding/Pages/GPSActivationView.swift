@@ -14,7 +14,7 @@ struct GPSActivationView: View {
                 .accessibilityHidden(true)
             Text("Tu ubicación")
                 .font(.largeTitle.bold())
-            Text("La usamos para ordenar las gasolineras por cercanía y calcular el mejor precio a tu alrededor.")
+            Text("La usamos para ordenar las gasolineras por cercanía, calcular rutas y mostrar el mejor precio en el widget y en Siri.")
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
             if viewModel.locationDenied {

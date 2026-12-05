@@ -3,24 +3,28 @@ import SwiftUI
 struct PreferencesView: View {
     @EnvironmentObject var viewModel: GasolinerasViewModel
     @Environment(\.dismiss) private var dismiss
+    @State private var showsWhatsNew = false
+    @State private var confirmsWelcome = false
+    @AppStorage("onboardingCompleted") private var onboardingCompleted = false
+    @AppStorage(PriceAlerts.enabledKey) private var alertsEnabled = false
 
     var body: some View {
         NavigationStack {
             Form {
-                Section("Combustible") {
-                    FuelSelectionGrid(selectedFuelType: $viewModel.selectedFuelType)
-                        .listRowInsets(EdgeInsets(top: 8, leading: 0, bottom: 8, trailing: 0))
+                Section {
+                    link("Mi vehículo", icon: "car.fill", color: .blue,
+                         value: viewModel.selectedFuelType.rawValue) { VehicleSettingsView() }
+                    link("Búsqueda", icon: "scope", color: .indigo,
+                         value: "\(Int(viewModel.radius)) km") { SearchSettingsView() }
+                    link("Ruta y navegación", icon: "point.topleft.down.to.point.bottomright.curvepath", color: .teal) { RouteSettingsView() }
                 }
 
                 Section {
-                    slider("Depósito", value: $viewModel.fuelTankLiters, range: 10...100, step: 1,
-                           text: "\(Int(viewModel.fuelTankLiters)) L")
-                    slider("Consumo", value: $viewModel.consumption, range: 3...20, step: 0.5,
-                           text: "\(viewModel.consumption.formatted()) L/100 km")
-                } header: {
-                    Text("Tu coche")
-                } footer: {
-                    Text("Se usan para calcular el coste de llenado y el coste real con desvío.")
+                    link("Favoritas", icon: "heart.fill", color: .pink,
+                         value: "\(viewModel.favoriteIDs.count)") { FavoritesSettingsView() }
+                    link("Avisos de bajada", icon: "bell.fill", color: .orange,
+                         value: alertsEnabled ? "Sí" : "No") { AlertSettingsView() }
+                    link("Widget y Siri", icon: "square.grid.2x2.fill", color: .purple) { WidgetSiriView() }
                 }
 
                 Section("Datos") {
@@ -33,22 +37,45 @@ struct PreferencesView: View {
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
+
+                Section("Ayuda") {
+                    Button("Ver las novedades") { showsWhatsNew = true }
+                    Button("Repetir la bienvenida") { confirmsWelcome = true }
+                    Button("Permisos de la app en Ajustes del iPhone") { viewModel.openSettings() }
+                    LabeledContent("Versión", value: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "-")
+                    Text("Iconos: Material Design Icons (Pictogrammers), licencia Apache 2.0.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
             }
-            .navigationTitle("Preferencias")
+            .navigationTitle("Ajustes")
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Cerrar") { dismiss() }
                 }
             }
+            .sheet(isPresented: $showsWhatsNew) { WhatsNewView() }
+            .confirmationDialog("¿Repetir la bienvenida?", isPresented: $confirmsWelcome, titleVisibility: .visible) {
+                Button("Repetir") { onboardingCompleted = false }
+                Button("Cancelar", role: .cancel) { }
+            } message: {
+                Text("Tus favoritas y ajustes se conservan.")
+            }
         }
     }
 
-    private func slider(_ title: String, value: Binding<Double>, range: ClosedRange<Double>, step: Double, text: String) -> some View {
-        VStack(alignment: .leading) {
-            LabeledContent(title, value: text)
-            Slider(value: value, in: range, step: step)
-                .accessibilityLabel(title)
-                .accessibilityValue(text)
+    private func link<Destination: View>(_ title: String, icon: String, color: Color, value: String = "",
+                                         @ViewBuilder destination: () -> Destination) -> some View {
+        NavigationLink(destination: destination()) {
+            LabeledContent {
+                Text(value).lineLimit(1)
+            } label: {
+                Label {
+                    Text(title)
+                } icon: {
+                    Image(systemName: icon).foregroundStyle(color)
+                }
+            }
         }
     }
 }

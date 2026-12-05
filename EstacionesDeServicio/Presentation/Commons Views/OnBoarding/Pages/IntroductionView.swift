@@ -14,7 +14,7 @@ struct IntroductionView: View {
             Text("Bienvenido a Tu Gasolinera")
                 .font(.largeTitle.bold())
                 .multilineTextAlignment(.center)
-            Text("Encuentra las gasolineras más cercanas y ahorra en cada repostaje.")
+            Text("Encuentra el mejor precio cerca de ti o en tu ruta, consulta su evolución y ahorra en cada repostaje.")
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
             Spacer(minLength: 0)
