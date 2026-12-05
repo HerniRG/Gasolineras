@@ -4,7 +4,7 @@ struct GasolinerasListView: View {
     @EnvironmentObject var viewModel: GasolinerasViewModel
 
     var body: some View {
-        if viewModel.userLocation == nil && !viewModel.showOnlyFavorites {
+        if viewModel.referenceLocation == nil && !viewModel.showOnlyFavorites {
             if viewModel.locationAuthorized {
                 ProgressView("Buscando tu ubicación…")
                     .frame(maxWidth: .infinity, maxHeight: .infinity)

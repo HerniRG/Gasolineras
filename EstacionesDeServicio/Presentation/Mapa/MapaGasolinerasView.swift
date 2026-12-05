@@ -50,8 +50,8 @@ struct MapaGasolinerasView: View {
         }
         .overlay(alignment: .bottom) { bottomPanel }
         .onAppear {
-            pendingUserCenter = viewModel.lastMapRegion == nil && userRegion == nil
-            let region = viewModel.lastMapRegion ?? userRegion ?? Self.spain
+            pendingUserCenter = viewModel.lastMapRegion == nil && referenceRegion == nil
+            let region = viewModel.lastMapRegion ?? referenceRegion ?? Self.spain
             position = .region(region)
         }
         .onChange(of: viewModel.selectedFuelType) { selected = nil }
@@ -63,10 +63,18 @@ struct MapaGasolinerasView: View {
             }
         }
         .onChange(of: viewModel.radius) { cheapestIndex = 0 }
+        .onChange(of: viewModel.place) {
+            selected = nil
+            cheapestIndex = 0
+            if let referenceRegion { withAnimation { position = .region(referenceRegion) } }
+        }
     }
 
-    private var userRegion: MKCoordinateRegion? {
-        viewModel.userLocation.map {
+    private var userRegion: MKCoordinateRegion? { region(around: viewModel.userLocation) }
+    private var referenceRegion: MKCoordinateRegion? { region(around: viewModel.referenceLocation) }
+
+    private func region(around coordinate: CLLocationCoordinate2D?) -> MKCoordinateRegion? {
+        coordinate.map {
             MKCoordinateRegion(center: $0, latitudinalMeters: 4000, longitudinalMeters: 4000)
         }
     }
@@ -75,6 +83,7 @@ struct MapaGasolinerasView: View {
         VStack(alignment: .trailing, spacing: 10) {
             Button {
                 withAnimation(.easeInOut) {
+                    viewModel.explore(nil)
                     if let userRegion {
                         position = .region(userRegion)
                     } else {
