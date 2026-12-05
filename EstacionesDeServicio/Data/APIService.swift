@@ -5,7 +5,7 @@ final class APIService {
     private init() {}
 
     func fetchGasolineras() async throws -> [Gasolinera] {
-        let urlString = "https://sedeaplicaciones.minetur.gob.es/ServiciosRESTCarburantes/PreciosCarburantes/EstacionesTerrestres/"
+        let urlString = "https://energia.serviciosmin.gob.es/ServiciosRESTCarburantes/PreciosCarburantes/EstacionesTerrestres/"
         guard let url = URL(string: urlString) else {
             throw URLError(.badURL)
         }

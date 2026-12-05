@@ -34,7 +34,7 @@ struct Gasolinera: Identifiable, Codable {
         case precioGasolina98 = "Precio Gasolina 98 E5"
         case precioGasoleoA = "Precio Gasoleo A"
         case precioGasoleoPremium = "Precio Gasoleo Premium"
-        case precioGLP = "Precio GLP"
+        case precioGLP = "Precio Gases licuados del petróleo"
         case precioGNC = "Precio Gas Natural Comprimido"
         case precioGNL = "Precio Gas Natural Licuado" // Mapeo para GNL
         case precioHidrogeno = "Precio Hidrogeno" // Mapeo para Hidrógeno
@@ -43,6 +43,11 @@ struct Gasolinera: Identifiable, Codable {
         case precioEsterMetilico = "Precio Éster metílico" // Mapeo para Éster Metílico
         case longitud = "Longitud (WGS84)"
         case latitud = "Latitud"
+    }
+    
+    /// Claves antiguas que se siguen aceptando como alternativa
+    private enum LegacyCodingKeys: String, CodingKey {
+        case precioGLP = "Precio GLP"
     }
     
     var coordinate: CLLocationCoordinate2D {
@@ -109,7 +114,9 @@ struct Gasolinera: Identifiable, Codable {
         precioGasolina98 = Gasolinera.decodePrice(for: .precioGasolina98, from: container)
         precioGasoleoA = Gasolinera.decodePrice(for: .precioGasoleoA, from: container)
         precioGasoleoPremium = Gasolinera.decodePrice(for: .precioGasoleoPremium, from: container)
+        let legacyContainer = try decoder.container(keyedBy: LegacyCodingKeys.self)
         precioGLP = Gasolinera.decodePrice(for: .precioGLP, from: container)
+            ?? Gasolinera.decodePrice(for: .precioGLP, from: legacyContainer)
         precioGNC = Gasolinera.decodePrice(for: .precioGNC, from: container)
         precioGNL = Gasolinera.decodePrice(for: .precioGNL, from: container) // Decodificación de GNL
         precioHidrogeno = Gasolinera.decodePrice(for: .precioHidrogeno, from: container) // Decodificación de Hidrógeno
@@ -123,7 +130,7 @@ struct Gasolinera: Identifiable, Codable {
     }
     
     /// Método auxiliar para decodificar precios
-    private static func decodePrice(for key: CodingKeys, from container: KeyedDecodingContainer<CodingKeys>) -> Double? {
+    private static func decodePrice<Key: CodingKey>(for key: Key, from container: KeyedDecodingContainer<Key>) -> Double? {
         guard let stringValue = try? container.decodeIfPresent(String.self, forKey: key), !stringValue.isEmpty else {
             return nil
         }
