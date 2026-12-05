@@ -6,6 +6,7 @@ struct GasolineraDetailView: View {
     @EnvironmentObject var viewModel: GasolinerasViewModel
 
     @State private var isShowingNavigationOptions = false
+    @AppStorage(SettingsKey.navigationApp) private var preferredApp = ""
     @State private var averages: [FuelType: Double] = [:]
 
     private var isFavorite: Bool { viewModel.favoriteIDs.contains(gasolinera.id) }
@@ -49,7 +50,11 @@ struct GasolineraDetailView: View {
                 .padding(.vertical, 4)
 
                 Button {
-                    isShowingNavigationOptions = true
+                    if let app = NavigationApp.installed.first(where: { $0.rawValue == preferredApp }) {
+                        app.open(gasolinera)
+                    } else {
+                        isShowingNavigationOptions = true
+                    }
                 } label: {
                     badge("Cómo llegar", icon: "arrow.triangle.turn.up.right.diamond.fill")
                         .font(.headline)
@@ -77,6 +82,10 @@ struct GasolineraDetailView: View {
                 } footer: {
                     Text("Estimación con ida y vuelta de \(Format.distance(distance * RefuelCost.roadFactor)) por trayecto y un consumo de \(viewModel.consumption.formatted()) L/100 km.")
                 }
+            }
+
+            if let fuel = fuels.first, fuel.productID != nil, gasolinera.municipioID != nil {
+                PriceHistorySection(gasolinera: gasolinera, fuel: fuel)
             }
 
             Section {
@@ -129,7 +138,9 @@ struct GasolineraDetailView: View {
     }
 
     private func priceRow(_ fuel: FuelType, price: Double) -> some View {
-        HStack {
+        HStack(spacing: 12) {
+            MDIcon(name: fuel.iconName, size: 26)
+                .foregroundStyle(fuel.color)
             VStack(alignment: .leading, spacing: 2) {
                 Text(fuel.displayName)
                     .fontWeight(fuel == viewModel.selectedFuelType ? .bold : .regular)
@@ -179,6 +190,11 @@ enum NavigationApp: String, CaseIterable, Identifiable {
         let link: String
         switch self {
         case .appleMaps:
+            if #available(iOS 18.4, *), UserDefaults.standard.bool(forKey: SettingsKey.avoidTolls),
+               let url = URL(string: "https://maps.apple.com/directions?destination=\(c.latitude),\(c.longitude)&mode=driving&avoid=tolls") {
+                UIApplication.shared.open(url)
+                return
+            }
             let item = MKMapItem(placemark: MKPlacemark(coordinate: c))
             item.name = station.rotulo
             item.openInMaps(launchOptions: [MKLaunchOptionsDirectionsModeKey: MKLaunchOptionsDirectionsModeDriving])
