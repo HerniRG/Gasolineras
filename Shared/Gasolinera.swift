@@ -22,6 +22,12 @@ struct Gasolinera: Identifiable, Codable {
     let longitud: Double?
     let latitud: Double?
     var distancia: Double?
+    var precioGasolina95Premium: Double?
+    var precioDieselRenovable: Double?
+    var precioGasoleoB: Double?
+    var precioAdblue: Double?
+    var municipioID: String?
+    var provinciaID: String?
     
     enum CodingKeys: String, CodingKey {
         case id = "IDEESS"
@@ -43,6 +49,12 @@ struct Gasolinera: Identifiable, Codable {
         case precioEsterMetilico = "Precio Éster metílico" // Mapeo para Éster Metílico
         case longitud = "Longitud (WGS84)"
         case latitud = "Latitud"
+        case precioGasolina95Premium = "Precio Gasolina 95 E5 Premium"
+        case precioDieselRenovable = "Precio Diésel Renovable"
+        case precioGasoleoB = "Precio Gasoleo B"
+        case precioAdblue = "Precio Adblue"
+        case municipioID = "IDMunicipio"
+        case provinciaID = "IDProvincia"
     }
     
     /// Claves antiguas que se siguen aceptando como alternativa
@@ -75,7 +87,13 @@ struct Gasolinera: Identifiable, Codable {
         precioEsterMetilico: Double?, // Nuevo parámetro
         longitud: Double?,
         latitud: Double?,
-        distancia: Double? = nil
+        distancia: Double? = nil,
+        precioGasolina95Premium: Double? = nil,
+        precioDieselRenovable: Double? = nil,
+        precioGasoleoB: Double? = nil,
+        precioAdblue: Double? = nil,
+        municipioID: String? = nil,
+        provinciaID: String? = nil
     ) {
         self.id = id
         self.rotulo = rotulo
@@ -97,6 +115,12 @@ struct Gasolinera: Identifiable, Codable {
         self.longitud = longitud
         self.latitud = latitud
         self.distancia = distancia
+        self.precioGasolina95Premium = precioGasolina95Premium
+        self.precioDieselRenovable = precioDieselRenovable
+        self.precioGasoleoB = precioGasoleoB
+        self.precioAdblue = precioAdblue
+        self.municipioID = municipioID
+        self.provinciaID = provinciaID
     }
     
     // Sobrescribe el inicializador de Codable
@@ -104,7 +128,9 @@ struct Gasolinera: Identifiable, Codable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         id = try container.decode(String.self, forKey: .id)
         rotulo = try container.decode(String.self, forKey: .rotulo)
+        // La fuente deja a veces comas sueltas al final
         direccion = try container.decode(String.self, forKey: .direccion)
+            .trimmingCharacters(in: CharacterSet(charactersIn: " ,"))
         localidad = try container.decode(String.self, forKey: .localidad)
         provincia = try container.decode(String.self, forKey: .provincia)
         horario = try container.decode(String.self, forKey: .horario)
@@ -123,6 +149,13 @@ struct Gasolinera: Identifiable, Codable {
         precioBioetanol = Gasolinera.decodePrice(for: .precioBioetanol, from: container) // Decodificación de Bioetanol
         precioBiodiesel = Gasolinera.decodePrice(for: .precioBiodiesel, from: container) // Decodificación de Biodiesel
         precioEsterMetilico = Gasolinera.decodePrice(for: .precioEsterMetilico, from: container) // Decodificación de Éster Metílico
+        
+        precioGasolina95Premium = Gasolinera.decodePrice(for: .precioGasolina95Premium, from: container)
+        precioDieselRenovable = Gasolinera.decodePrice(for: .precioDieselRenovable, from: container)
+        precioGasoleoB = Gasolinera.decodePrice(for: .precioGasoleoB, from: container)
+        precioAdblue = Gasolinera.decodePrice(for: .precioAdblue, from: container)
+        municipioID = try container.decodeIfPresent(String.self, forKey: .municipioID)
+        provinciaID = try container.decodeIfPresent(String.self, forKey: .provinciaID)
         
         // Parse coordinates
         longitud = Gasolinera.decodeCoordinate(for: .longitud, from: container)
@@ -153,6 +186,14 @@ extension Gasolinera {
         switch fuelType {
         case .gasolina95:
             return precioGasolina95
+        case .gasolina95Premium:
+            return precioGasolina95Premium
+        case .dieselRenovable:
+            return precioDieselRenovable
+        case .gasoleoB:
+            return precioGasoleoB
+        case .adblue:
+            return precioAdblue
         case .gasolina98:
             return precioGasolina98
         case .gasoleoA:

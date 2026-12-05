@@ -21,7 +21,34 @@ final class APIService {
         }
     }
 
+    /// Precios actuales de un municipio
+    func fetchGasolineras(municipality id: String) async throws -> [Gasolinera] {
+        try await fetch(baseURL + "FiltroMunicipio/" + id)
+    }
+
+    /// Precio de un combustible en cada gasolinera de un municipio un día concreto (dd-MM-yyyy)
+    func fetchHistoricPrices(day: String, municipality: String, product: String) async throws -> [String: Double] {
+        let url = "https://energia.serviciosmin.gob.es/ServiciosRESTCarburantes/PreciosCarburantes/EstacionesTerrestresHist/FiltroMunicipioProducto/\(day)/\(municipality)/\(product)"
+        struct Response: Decodable {
+            struct Row: Decodable { let IDEESS: String; let PrecioProducto: String? }
+            let ListaEESSPrecio: [Row]
+        }
+        let response = try JSONDecoder().decode(Response.self, from: try await data(from: url))
+        return response.ListaEESSPrecio.reduce(into: [:]) { result, row in
+            result[row.IDEESS] = row.PrecioProducto.flatMap { Double($0.replacingOccurrences(of: ",", with: ".")) }
+        }
+    }
+
     private func fetch(_ urlString: String) async throws -> [Gasolinera] {
+        let respuestaAPI = try JSONDecoder().decode(RespuestaAPI.self, from: try await data(from: urlString))
+        // Un listado vacío no debe sustituir a los datos guardados
+        guard !respuestaAPI.listaEESSPrecio.isEmpty else {
+            throw URLError(.zeroByteResource)
+        }
+        return respuestaAPI.listaEESSPrecio
+    }
+
+    private func data(from urlString: String) async throws -> Data {
         guard let url = URL(string: urlString) else {
             throw URLError(.badURL)
         }
@@ -38,12 +65,6 @@ final class APIService {
             }
         }
 
-        // Decodificar JSON
-        let respuestaAPI = try JSONDecoder().decode(RespuestaAPI.self, from: data)
-        // Un listado vacío no debe sustituir a los datos guardados
-        guard !respuestaAPI.listaEESSPrecio.isEmpty else {
-            throw URLError(.zeroByteResource)
-        }
-        return respuestaAPI.listaEESSPrecio
+        return data
     }
 }

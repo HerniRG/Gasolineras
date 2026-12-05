@@ -19,6 +19,8 @@ actor StationStore {
         let id, rotulo, direccion, localidad, provincia, horario: String
         let g95, g98, goa, gop, glp, gnc, gnl, h2, bioet, biod, ester: Double?
         let lon, lat: Double?
+        let g95p, dren, gob, adb: Double?
+        let mun, prov: String?
 
         init(_ s: Gasolinera) {
             id = s.id; rotulo = s.rotulo; direccion = s.direccion
@@ -29,6 +31,9 @@ actor StationStore {
             h2 = s.precioHidrogeno; bioet = s.precioBioetanol
             biod = s.precioBiodiesel; ester = s.precioEsterMetilico
             lon = s.longitud; lat = s.latitud
+            g95p = s.precioGasolina95Premium; dren = s.precioDieselRenovable
+            gob = s.precioGasoleoB; adb = s.precioAdblue
+            mun = s.municipioID; prov = s.provinciaID
         }
 
         var station: Gasolinera {
@@ -40,7 +45,10 @@ actor StationStore {
                 precioGLP: glp, precioGNC: gnc, precioGNL: gnl,
                 precioHidrogeno: h2, precioBioetanol: bioet,
                 precioBiodiesel: biod, precioEsterMetilico: ester,
-                longitud: lon, latitud: lat
+                longitud: lon, latitud: lat,
+                precioGasolina95Premium: g95p, precioDieselRenovable: dren,
+                precioGasoleoB: gob, precioAdblue: adb,
+                municipioID: mun, provinciaID: prov
             )
         }
     }
@@ -48,7 +56,7 @@ actor StationStore {
     private let fileURL: URL
 
     init(directory: URL = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]) {
-        fileURL = directory.appendingPathComponent("gasolineras-v1.plist")
+        fileURL = directory.appendingPathComponent("gasolineras-v2.plist")
     }
 
     func load() -> Snapshot? {
