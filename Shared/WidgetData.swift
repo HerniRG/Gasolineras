@@ -1,0 +1,61 @@
+import Foundation
+
+/// Datos que la app deja para el widget en el grupo compartido
+struct WidgetSnapshot: Codable, Equatable {
+    struct Station: Codable, Equatable, Identifiable {
+        let id: String
+        let name: String
+        let town: String
+        var price: Double
+        let distance: Double?
+        let municipalityID: String?
+    }
+
+    var fuel: String
+    var radius: Double
+    var updated: Date
+    /// Las más baratas cerca del usuario
+    var nearby: [Station]
+    var favorites: [Station]
+
+    static let appGroup = "group.herni.rg.EstacionesDeServicio"
+    private static let key = "widgetSnapshot"
+
+    static func load(from defaults: UserDefaults? = UserDefaults(suiteName: appGroup)) -> WidgetSnapshot? {
+        defaults?.data(forKey: key).flatMap { try? JSONDecoder().decode(WidgetSnapshot.self, from: $0) }
+    }
+
+    func save(to defaults: UserDefaults? = UserDefaults(suiteName: appGroup)) {
+        defaults?.set(try? JSONEncoder().encode(self), forKey: Self.key)
+    }
+
+    /// Mismo contenido, sin tener en cuenta la hora
+    func hasSameContent(as other: WidgetSnapshot?) -> Bool {
+        guard var other else { return false }
+        other.updated = updated
+        return other == self
+    }
+}
+
+extension WidgetSnapshot.Station {
+    init(_ station: Gasolinera, price: Double) {
+        self.init(id: station.id, name: station.rotulo, town: station.localidad, price: price,
+                  distance: station.distancia, municipalityID: station.municipioID)
+    }
+}
+
+enum DeepLink {
+    static func station(_ id: String) -> URL { URL(string: "tugasolinera://gasolinera/\(id)")! }
+
+    static func stationID(from url: URL) -> String? {
+        url.scheme == "tugasolinera" && url.host == "gasolinera" ? url.pathComponents.dropFirst().first : nil
+    }
+}
+
+extension WidgetSnapshot {
+    static let sample = WidgetSnapshot(
+        fuel: FuelType.gasolina95.rawValue, radius: 5, updated: Date(),
+        nearby: [.init(id: "1", name: "GASOLINERA", town: "Madrid", price: 1.399, distance: 900, municipalityID: nil),
+                 .init(id: "2", name: "ESTACIÓN", town: "Madrid", price: 1.429, distance: 1600, municipalityID: nil)],
+        favorites: [.init(id: "1", name: "GASOLINERA", town: "Madrid", price: 1.399, distance: 900, municipalityID: nil)])
+}

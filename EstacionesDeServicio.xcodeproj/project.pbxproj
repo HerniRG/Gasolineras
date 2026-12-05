@@ -9,21 +9,44 @@
 /* Begin PBXBuildFile section */
 		6642304C2D414730009E2DBD /* FirebaseCrashlytics in Frameworks */ = {isa = PBXBuildFile; productRef = 6642304B2D414730009E2DBD /* FirebaseCrashlytics */; };
 		66A8E72A2D2FDE250037CB92 /* Lottie in Frameworks */ = {isa = PBXBuildFile; productRef = 66A8E7292D2FDE250037CB92 /* Lottie */; };
+		BB100000000000000000000E /* TuGasolineraWidget.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = BB1000000000000000000003 /* TuGasolineraWidget.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
-		AA1000000000000000000007 = {
+		AA1000000000000000000007 /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
-			containerPortal = 6611A6552CFE07D00088E504;
+			containerPortal = 6611A6552CFE07D00088E504 /* Project object */;
 			proxyType = 1;
 			remoteGlobalIDString = 6611A65C2CFE07D00088E504;
 			remoteInfo = EstacionesDeServicio;
 		};
+		BB1000000000000000000009 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 6611A6552CFE07D00088E504 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = BB1000000000000000000004;
+			remoteInfo = TuGasolineraWidget;
+		};
 /* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		BB100000000000000000000D /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				BB100000000000000000000E /* TuGasolineraWidget.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
 		6611A65D2CFE07D00088E504 /* EstacionesDeServicio.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = EstacionesDeServicio.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		AA1000000000000000000001 /* EstacionesDeServicioTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = EstacionesDeServicioTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		BB1000000000000000000003 /* TuGasolineraWidget.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = TuGasolineraWidget.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -33,6 +56,13 @@
 				Info.plist,
 			);
 			target = 6611A65C2CFE07D00088E504 /* EstacionesDeServicio */;
+		};
+		BB100000000000000000000F /* Exceptions for "TuGasolineraWidget" folder in "TuGasolineraWidget" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Info.plist,
+			);
+			target = BB1000000000000000000004 /* TuGasolineraWidget */;
 		};
 /* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
 
@@ -50,6 +80,19 @@
 			path = EstacionesDeServicioTests;
 			sourceTree = "<group>";
 		};
+		BB1000000000000000000001 /* Shared */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = Shared;
+			sourceTree = "<group>";
+		};
+		BB1000000000000000000002 /* TuGasolineraWidget */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				BB100000000000000000000F /* Exceptions for "TuGasolineraWidget" folder in "TuGasolineraWidget" target */,
+			);
+			path = TuGasolineraWidget;
+			sourceTree = "<group>";
+		};
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -62,7 +105,14 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
-		AA1000000000000000000005 = {
+		AA1000000000000000000005 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		BB1000000000000000000006 /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -77,6 +127,8 @@
 			children = (
 				6611A65F2CFE07D00088E504 /* EstacionesDeServicio */,
 				6611A65E2CFE07D00088E504 /* Products */,
+				BB1000000000000000000001 /* Shared */,
+				BB1000000000000000000002 /* TuGasolineraWidget */,
 				AA1000000000000000000002 /* EstacionesDeServicioTests */,
 			);
 			sourceTree = "<group>";
@@ -85,6 +137,7 @@
 			isa = PBXGroup;
 			children = (
 				6611A65D2CFE07D00088E504 /* EstacionesDeServicio.app */,
+				BB1000000000000000000003 /* TuGasolineraWidget.appex */,
 				AA1000000000000000000001 /* EstacionesDeServicioTests.xctest */,
 			);
 			name = Products;
@@ -100,13 +153,16 @@
 				6611A6592CFE07D00088E504 /* Sources */,
 				6611A65A2CFE07D00088E504 /* Frameworks */,
 				6611A65B2CFE07D00088E504 /* Resources */,
+				BB100000000000000000000D /* Embed Foundation Extensions */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				BB1000000000000000000008 /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
 				6611A65F2CFE07D00088E504 /* EstacionesDeServicio */,
+				BB1000000000000000000001 /* Shared */,
 			);
 			name = EstacionesDeServicio;
 			packageProductDependencies = (
@@ -119,23 +175,44 @@
 		};
 		AA1000000000000000000003 /* EstacionesDeServicioTests */ = {
 			isa = PBXNativeTarget;
-			buildConfigurationList = AA100000000000000000000A;
+			buildConfigurationList = AA100000000000000000000A /* Build configuration list for PBXNativeTarget "EstacionesDeServicioTests" */;
 			buildPhases = (
-				AA1000000000000000000004,
-				AA1000000000000000000005,
+				AA1000000000000000000004 /* Sources */,
+				AA1000000000000000000005 /* Frameworks */,
 			);
 			buildRules = (
 			);
 			dependencies = (
-				AA1000000000000000000006,
+				AA1000000000000000000006 /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
 				AA1000000000000000000002 /* EstacionesDeServicioTests */,
 			);
 			name = EstacionesDeServicioTests;
 			productName = EstacionesDeServicioTests;
-			productReference = AA1000000000000000000001;
+			productReference = AA1000000000000000000001 /* EstacionesDeServicioTests.xctest */;
 			productType = "com.apple.product-type.bundle.unit-test";
+		};
+		BB1000000000000000000004 /* TuGasolineraWidget */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = BB100000000000000000000C /* Build configuration list for PBXNativeTarget "TuGasolineraWidget" */;
+			buildPhases = (
+				BB1000000000000000000005 /* Sources */,
+				BB1000000000000000000006 /* Frameworks */,
+				BB1000000000000000000007 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				BB1000000000000000000001 /* Shared */,
+				BB1000000000000000000002 /* TuGasolineraWidget */,
+			);
+			name = TuGasolineraWidget;
+			productName = TuGasolineraWidget;
+			productReference = BB1000000000000000000003 /* TuGasolineraWidget.appex */;
+			productType = "com.apple.product-type.app-extension";
 		};
 /* End PBXNativeTarget section */
 
@@ -174,6 +251,7 @@
 			projectRoot = "";
 			targets = (
 				6611A65C2CFE07D00088E504 /* EstacionesDeServicio */,
+				BB1000000000000000000004 /* TuGasolineraWidget */,
 				AA1000000000000000000003 /* EstacionesDeServicioTests */,
 			);
 		};
@@ -181,6 +259,13 @@
 
 /* Begin PBXResourcesBuildPhase section */
 		6611A65B2CFE07D00088E504 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		BB1000000000000000000007 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -197,7 +282,14 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
-		AA1000000000000000000004 = {
+		AA1000000000000000000004 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		BB1000000000000000000005 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -207,10 +299,15 @@
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
-		AA1000000000000000000006 = {
+		AA1000000000000000000006 /* PBXTargetDependency */ = {
 			isa = PBXTargetDependency;
-			target = 6611A65C2CFE07D00088E504;
-			targetProxy = AA1000000000000000000007;
+			target = 6611A65C2CFE07D00088E504 /* EstacionesDeServicio */;
+			targetProxy = AA1000000000000000000007 /* PBXContainerItemProxy */;
+		};
+		BB1000000000000000000008 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = BB1000000000000000000004 /* TuGasolineraWidget */;
+			targetProxy = BB1000000000000000000009 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -343,6 +440,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = EstacionesDeServicio/EstacionesDeServicio.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_ASSET_PATHS = "\"EstacionesDeServicio/Preview Content\"";
@@ -351,7 +449,7 @@
 				INFOPLIST_FILE = EstacionesDeServicio/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "Tu Gasolinera";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.travel";
-				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "Esta aplicación necesita acceder a tu ubicación para mostrar las gasolineras más cercanas.";
+				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "Usamos tu ubicación para mostrar las gasolineras más cercanas, calcular rutas y ofrecer el mejor precio en el widget y en Siri.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
@@ -360,7 +458,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.1.7;
+				MARKETING_VERSION = 1.2.0;
 				PRODUCT_BUNDLE_IDENTIFIER = herni.rg.EstacionesDeServicio;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
@@ -378,6 +476,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = EstacionesDeServicio/EstacionesDeServicio.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_ASSET_PATHS = "\"EstacionesDeServicio/Preview Content\"";
@@ -386,7 +485,7 @@
 				INFOPLIST_FILE = EstacionesDeServicio/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "Tu Gasolinera";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.travel";
-				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "Esta aplicación necesita acceder a tu ubicación para mostrar las gasolineras más cercanas.";
+				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "Usamos tu ubicación para mostrar las gasolineras más cercanas, calcular rutas y ofrecer el mejor precio en el widget y en Siri.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
@@ -395,7 +494,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.1.7;
+				MARKETING_VERSION = 1.2.0;
 				PRODUCT_BUNDLE_IDENTIFIER = herni.rg.EstacionesDeServicio;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
@@ -438,6 +537,56 @@
 			};
 			name = Release;
 		};
+		BB100000000000000000000A /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = TuGasolineraWidget/TuGasolineraWidget.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = TuGasolineraWidget/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = "Tu Gasolinera";
+				IPHONEOS_DEPLOYMENT_TARGET = 18.1;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.2.0;
+				PRODUCT_BUNDLE_IDENTIFIER = herni.rg.EstacionesDeServicio.widget;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		BB100000000000000000000B /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = TuGasolineraWidget/TuGasolineraWidget.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = TuGasolineraWidget/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = "Tu Gasolinera";
+				IPHONEOS_DEPLOYMENT_TARGET = 18.1;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.2.0;
+				PRODUCT_BUNDLE_IDENTIFIER = herni.rg.EstacionesDeServicio.widget;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -459,11 +608,20 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
-		AA100000000000000000000A = {
+		AA100000000000000000000A /* Build configuration list for PBXNativeTarget "EstacionesDeServicioTests" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
-				AA1000000000000000000008,
-				AA1000000000000000000009,
+				AA1000000000000000000008 /* Debug */,
+				AA1000000000000000000009 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		BB100000000000000000000C /* Build configuration list for PBXNativeTarget "TuGasolineraWidget" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				BB100000000000000000000A /* Debug */,
+				BB100000000000000000000B /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
