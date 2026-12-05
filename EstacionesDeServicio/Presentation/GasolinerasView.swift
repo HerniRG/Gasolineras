@@ -5,8 +5,9 @@ struct GasolinerasView: View {
     @State private var selectedTab: Tab = .list
     @State private var isShowingPreferences = false
     @State private var isNavigatingToSearch = false
+    @StateObject private var routeModel = RouteModel()
 
-    enum Tab { case list, map }
+    enum Tab { case list, map, route }
 
     var body: some View {
         NavigationStack {
@@ -33,7 +34,7 @@ struct GasolinerasView: View {
                         Button { isShowingPreferences = true } label: {
                             Image(systemName: "gearshape.fill")
                         }
-                        .accessibilityLabel("Preferencias")
+                        .accessibilityLabel("Ajustes")
                     }
                 }
         }
@@ -44,6 +45,17 @@ struct GasolinerasView: View {
         .fullScreenCover(isPresented: $isNavigatingToSearch) {
             SearchView()
                 .environmentObject(viewModel)
+        }
+        .sheet(item: $viewModel.linkedStation) { station in
+            NavigationStack {
+                GasolineraDetailView(gasolinera: station)
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button("Cerrar") { viewModel.linkedStation = nil }
+                        }
+                    }
+            }
+            .environmentObject(viewModel)
         }
     }
 
@@ -58,18 +70,22 @@ struct GasolinerasView: View {
                 switch selectedTab {
                 case .list: GasolinerasListView()
                 case .map: MapaGasolinerasView()
+                case .route: RouteView(model: routeModel)
                 }
             }
             .safeAreaInset(edge: .top, spacing: 0) {
-                FilterControlsView(showsListOptions: selectedTab == .list)
+                if selectedTab != .route {
+                    FilterControlsView(showsListOptions: selectedTab == .list)
+                }
             }
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 Picker("Vista", selection: $selectedTab.animation(.easeInOut(duration: 0.25))) {
                     Label("Lista", systemImage: "list.bullet").tag(Tab.list)
                     Label("Mapa", systemImage: "map").tag(Tab.map)
+                    Label("Ruta", systemImage: "point.topleft.down.to.point.bottomright.curvepath").tag(Tab.route)
                 }
                 .pickerStyle(.segmented)
-                .padding(.horizontal, 60)
+                .padding(.horizontal, 40)
                 .padding(.vertical, 8)
                 .background(.bar)
             }
