@@ -9,9 +9,36 @@ struct FuelSelectionGrid: View {
     
     @Environment(\.horizontalSizeClass) var horizontalSizeClass
     
+    @State private var showsAll = false
+
+    private static let common: [FuelType] = [.gasolina95, .gasolina98, .gasoleoA, .gasoleoPremium]
+
+    /// Los habituales y el elegido; el resto, a un toque
+    private var fuels: [FuelType] {
+        if showsAll { return viewModel.availableFuels }
+        return viewModel.availableFuels.filter { Self.common.contains($0) || $0 == selectedFuelType }
+    }
+
     var body: some View {
+        VStack(spacing: spacing) {
+            grid
+            if viewModel.availableFuels.contains(where: { !Self.common.contains($0) }) {
+                Button {
+                    withAnimation { showsAll.toggle() }
+                } label: {
+                    Label(showsAll ? "Menos combustibles" : "Más combustibles", systemImage: showsAll ? "chevron.up" : "chevron.down")
+                        .font(.subheadline.weight(.semibold))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 6)
+                }
+                .buttonStyle(.borderless)
+            }
+        }
+    }
+
+    private var grid: some View {
         LazyVGrid(columns: columns, spacing: spacing) {
-            ForEach(viewModel.availableFuels) { fuel in
+            ForEach(fuels) { fuel in
                 Button(action: {
                     withAnimation {
                         selectedFuelType = fuel

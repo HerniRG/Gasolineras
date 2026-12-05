@@ -18,6 +18,30 @@ final class RouteModel: ObservableObject {
     @Published var selectedStretch: Int?
     @Published var isLoading = false
     @Published var message: String?
+    /// Gasolineras que el usuario ha elegido como paradas
+    @Published var chosen: Set<String> = []
+
+    /// Las elegidas que quedan en la ruta actual, en orden de paso
+    var myStops: [RouteStop] { stops.filter { chosen.contains($0.id) } }
+
+    func toggleStop(_ id: String) {
+        if chosen.remove(id) == nil { chosen.insert(id) }
+    }
+
+    /// Paradas por las que pasar al navegar, contando además la indicada
+    func stations(including station: Gasolinera) -> [Gasolinera] {
+        stops.filter { chosen.contains($0.id) || $0.id == station.id }.map(\.station)
+    }
+
+    /// Alcance hacia una gasolinera, contando las paradas elegidas; `nil` sin saber lo que hay en el depósito
+    func reach(to along: Double, liters: Double, consumption: Double) -> FuelReach? {
+        guard let fuelLevel else { return nil }
+        let full = liters / consumption * 100_000
+        return RoutePlanner.reach(before: along, stops: myStops, currentRange: fuelLevel * full, fullRange: full)
+    }
+
+    /// Búsqueda de gasolineras en curso; solo vale la última
+    var stopsTask: Task<Void, Never>?
 }
 
 enum RouteOrder: String, CaseIterable { case cost = "Más baratas", along = "En orden de ruta" }
@@ -148,7 +172,7 @@ struct RouteView: View {
                         .font(.headline)
                         .lineLimit(2)
                     if let route = model.route {
-                        Text("\(Format.distance(route.distance)) · \(duration(route.expectedTravelTime)) · \(model.stops.count) gasolineras")
+                        Text("\(Format.distance(route.distance)) · \(duration(route.expectedTravelTime))\(tollNote)")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
@@ -178,22 +202,21 @@ struct RouteView: View {
         }
     }
 
+    /// El selector solo aparece cuando hay entre qué elegir
     @ViewBuilder
     private var tolls: some View {
-        if let fastest = model.fastest {
-            if let free = model.tollFree {
-                Picker("Peajes", selection: $avoidTolls) {
-                    Text("Con peaje · \(duration(fastest.expectedTravelTime))").tag(false)
-                    Text("\(free.hasTolls ? "Menos peajes" : "Sin peaje") · \(duration(free.expectedTravelTime))").tag(true)
-                }
-                .pickerStyle(.segmented)
-            } else {
-                Label(fastest.hasTolls ? "Con peajes: no hay alternativa que los evite" : "Ruta sin peajes",
-                      systemImage: "eurosign.arrow.circlepath")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+        if let fastest = model.fastest, let free = model.tollFree {
+            Picker("Peajes", selection: $avoidTolls) {
+                Text("Con peaje · \(duration(fastest.expectedTravelTime))").tag(false)
+                Text("\(free.hasTolls ? "Menos peajes" : "Sin peaje") · \(duration(free.expectedTravelTime))").tag(true)
             }
+            .pickerStyle(.segmented)
         }
+    }
+
+    private var tollNote: String {
+        guard model.tollFree == nil, let fastest = model.fastest else { return "" }
+        return fastest.hasTolls ? " · peajes inevitables" : " · sin peajes"
     }
 
     /// Aplica la ruta que corresponde a la preferencia de peajes
@@ -279,6 +302,7 @@ struct RouteView: View {
             Text("No hay gasolineras con ese combustible tan cerca de la ruta. Amplía el desvío.")
                 .foregroundStyle(.secondary)
         } else if let selected {
+            myStopsSection
             Section("La mejor entre el km \(Int(selected.start / 1000)) y el \(Int(selected.end / 1000))") {
                 Button { model.selectedStretch = nil } label: {
                     Label("Volver a toda la ruta", systemImage: "chevron.backward")
@@ -291,14 +315,17 @@ struct RouteView: View {
             }
             list(model.stops.filter { $0.along >= selected.start && $0.along <= selected.end }, title: "En este tramo")
         } else {
-            recommendation(plan)
-            list(model.stops, title: "Todas las de la ruta")
+            // Con paradas propias la recomendación solo competiría con ellas
+            if model.myStops.isEmpty { recommendation(plan) } else { myStopsSection }
+            list(model.stops, title: "Todas las de la ruta (\(model.stops.count))")
         }
     }
 
     private func map(_ stretches: [RouteStretch], plan: FuelPlan?, selected: Binding<Int?>) -> some View {
-        RouteMap(path: model.path, stretches: stretches, plan: plan?.stops ?? [],
-                 reach: currentRange, extras: stretches.count > 1 ? [] : Array(cheapest.prefix(3)),
+        RouteMap(path: model.path, stretches: stretches, plan: model.myStops.isEmpty ? plan?.stops ?? [] : model.myStops,
+                 reach: model.reach(to: model.path.length, liters: viewModel.fuelTankLiters,
+                                    consumption: viewModel.consumption)?.limit,
+                 extras: stretches.count > 1 ? [] : Array(cheapest.prefix(3)),
                  selected: selected) { stop in
             // Al tocar una marca se muestra su tramo
             selected.wrappedValue = stretches.count > 1
@@ -314,8 +341,9 @@ struct RouteView: View {
                         if let stretch = stretches.first(where: { $0.id == model.selectedStretch }) ?? (stretches.count == 1 ? stretches.first : nil),
                            let best = stretch.best {
                             VStack(alignment: .leading, spacing: 10) {
-                                NavigationLink(destination: GasolineraDetailView(gasolinera: best.station)) { row(best) }
+                                NavigationLink(destination: detail(best)) { row(best) }
                                     .buttonStyle(.plain)
+                                StopToggleButton(model: model, station: best.station)
                                 navigationButton(best)
                             }
                             .padding()
@@ -345,7 +373,7 @@ struct RouteView: View {
             if plan.stops.isEmpty && plan.gapAt == nil {
                 Section {
                     Label("Llegas sin repostar: te alcanza para unos \(Int(range / 1000)) km.", systemImage: "checkmark.circle.fill")
-                        .foregroundStyle(.green)
+                        .foregroundStyle(Color.accentColor)
                     if let best = cheapest.first { highlight(best) }
                 } header: {
                     Text("Si quieres repostar de camino")
@@ -382,26 +410,65 @@ struct RouteView: View {
             if let number {
                 Text("Parada \(number)").font(.caption.bold()).foregroundStyle(.secondary)
             }
-            NavigationLink(destination: GasolineraDetailView(gasolinera: stop.station)) { row(stop) }
+            NavigationLink(destination: detail(stop)) { row(stop) }
             if let average = averagePrice {
                 let saving = RoutePlanner.saving(stop, average: average, liters: viewModel.fuelTankLiters,
                                                  consumption: viewModel.consumption)
                 if saving >= 1 {
                     Label("Ahorras unos \(Int(saving.rounded())) € frente a la media de la ruta", systemImage: "eurosign.circle.fill")
                         .font(.subheadline)
-                        .foregroundStyle(.green)
+                        .foregroundStyle(Color.accentColor)
                 }
             }
+            StopToggleButton(model: model, station: stop.station)
             navigationButton(stop)
         }
         .padding(.vertical, 4)
     }
 
+    private func detail(_ stop: RouteStop) -> some View {
+        GasolineraDetailView(gasolinera: stop.station, trip: model)
+    }
+
     @ViewBuilder
     private func navigationButton(_ stop: RouteStop) -> some View {
         if let destination = model.destination {
-            StopNavigationButton(station: stop.station, origin: model.origin?.coordinate, destination: destination.coordinate,
-                                 avoidTolls: avoidTolls)
+            StopNavigationButton(stations: model.stations(including: stop.station), origin: model.origin?.coordinate,
+                                 destination: destination.coordinate, avoidTolls: avoidTolls)
+        }
+    }
+
+    @ViewBuilder
+    private var myStopsSection: some View {
+        let mine = model.myStops
+        if !mine.isEmpty, let destination = model.destination {
+            Section {
+                ForEach(mine) { stop in
+                    NavigationLink(destination: detail(stop)) { row(stop) }
+                        .swipeActions {
+                            Button("Quitar", role: .destructive) { model.toggleStop(stop.id) }
+                        }
+                }
+                if let range = currentRange,
+                   let gap = RoutePlanner.shortfall(length: model.path.length, stops: mine, currentRange: range, fullRange: fullRange) {
+                    Label("Con estas paradas te quedarías sin margen hacia el km \(Int(gap / 1000)).",
+                          systemImage: "exclamationmark.triangle.fill")
+                        .font(.subheadline)
+                        .foregroundStyle(.orange)
+                }
+                StopNavigationButton(stations: mine.map(\.station), origin: model.origin?.coordinate,
+                                     destination: destination.coordinate, avoidTolls: avoidTolls)
+                Button("Quitar todas y ver la recomendación", role: .destructive) {
+                    model.chosen = []
+                    model.selectedStretch = nil
+                }
+                .font(.subheadline)
+                .buttonStyle(.borderless)
+            } header: {
+                Text("Tus paradas")
+            } footer: {
+                Text("Desliza una parada para quitarla.")
+            }
         }
     }
 
@@ -412,14 +479,23 @@ struct RouteView: View {
             }
             .pickerStyle(.segmented)
             ForEach(order == .cost ? Array(stops.sorted { cost($0) < cost($1) }.prefix(30)) : stops) { stop in
-                NavigationLink(destination: GasolineraDetailView(gasolinera: stop.station)) {
+                NavigationLink(destination: detail(stop)) {
                     row(stop)
+                }
+                .swipeActions {
+                    Button(model.chosen.contains(stop.id) ? "Quitar" : "Añadir parada") { model.toggleStop(stop.id) }
+                        .tint(model.chosen.contains(stop.id) ? .red : .accentColor)
                 }
             }
         } header: {
             Text(title)
         } footer: {
-            Text("El coste incluye el depósito y una estimación del desvío de ida y vuelta.")
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Toca una gasolinera para ver su ficha y añadirla como parada. El coste incluye el depósito y el desvío de ida y vuelta.")
+                if currentRange != nil {
+                    Text("El alcance supone que llenas el depósito en cada parada que añades.")
+                }
+            }
         }
     }
 
@@ -455,10 +531,16 @@ struct RouteView: View {
         HStack(alignment: .top) {
             VStack(alignment: .leading, spacing: 3) {
                 Text(stop.station.rotulo).font(.headline).lineLimit(1)
-                Text(stop.station.localidad).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                Text(stop.station.localidadLegible).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
                 Text("Km \(Int(stop.along / 1000)) · a \(Format.distance(stop.offset)) de la ruta")
                     .font(.caption)
-                    .foregroundStyle(.blue)
+                    .foregroundStyle(.secondary)
+                reachWarning(stop)
+                if model.chosen.contains(stop.id) {
+                    Label("En tus paradas", systemImage: "checkmark.circle.fill")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(Color.accentColor)
+                }
                 if stop.station.isOpen() == false {
                     Text("Cerrada ahora").font(.caption).foregroundStyle(.red)
                 }
@@ -472,10 +554,17 @@ struct RouteView: View {
         .accessibilityElement(children: .combine)
     }
 
+    @ViewBuilder
+    private func reachWarning(_ stop: RouteStop) -> some View {
+        if let reach = model.reach(to: stop.along, liters: viewModel.fuelTankLiters, consumption: viewModel.consumption) {
+            FuelReachLabel(status: reach.status(at: stop.along))
+        }
+    }
+
     private func field(_ prompt: String, text: Binding<String>, field: Field) -> some View {
         HStack {
             Image(systemName: field == .origin ? "circle.circle" : "flag.checkered")
-                .foregroundStyle(.blue)
+                .foregroundStyle(.secondary)
             TextField(prompt, text: text)
                 .focused($focus, equals: field)
                 .autocorrectionDisabled()
@@ -522,10 +611,12 @@ struct RouteView: View {
 
     private func clear() {
         task?.cancel()
+        model.stopsTask?.cancel()
         model.route = nil
         model.fastest = nil
         model.tollFree = nil
         model.stops = []
+        model.chosen = []
         model.path = RoutePath([])
         model.selectedStretch = nil
         model.message = nil
@@ -577,10 +668,12 @@ struct RouteView: View {
         let offset = maxOffset
         let path = coordinates
         model.path = RoutePath(coordinates)
-        Task {
-            model.stops = await Task.detached(priority: .userInitiated) {
+        model.stopsTask?.cancel()
+        model.stopsTask = Task {
+            let stops = await Task.detached(priority: .userInitiated) {
                 RouteMatcher.stops(along: path, stations: stations, fuel: fuel, maxOffset: offset)
             }.value
+            if !Task.isCancelled { model.stops = stops }
         }
     }
 

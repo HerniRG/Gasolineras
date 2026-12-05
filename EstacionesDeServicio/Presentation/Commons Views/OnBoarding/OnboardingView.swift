@@ -46,7 +46,7 @@ struct OnboardingView: View {
             fuelTankLiters = viewModel.fuelTankLiters
             consumption = viewModel.consumption
             // Los puntos blancos por defecto apenas se ven sobre fondo claro
-            UIPageControl.appearance().currentPageIndicatorTintColor = .systemGreen
+            UIPageControl.appearance().currentPageIndicatorTintColor = UIColor(named: "AccentColor")
             UIPageControl.appearance().pageIndicatorTintColor = .systemGray3
         }
         // Al conceder el permiso se avanza solo
@@ -80,7 +80,7 @@ struct OnboardingButton: View {
         .buttonStyle(.borderedProminent)
         .buttonBorderShape(.capsule)
         .controlSize(.large)
-        .tint(.green)
+        .tint(.accentColor)
         .padding(.horizontal)
     }
 }

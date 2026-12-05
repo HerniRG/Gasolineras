@@ -9,39 +9,18 @@ struct SearchView: View {
     @State private var isResolving = false
     @State private var placeFailed = false
 
-    // Declarar una propiedad de enfoque
     @FocusState private var isSearchFieldFocused: Bool
+
+    private var query: String { searchText.trimmingCharacters(in: .whitespaces) }
 
     var body: some View {
         NavigationStack {
-            VStack {
-                // Barra de Búsqueda
-                HStack {
-                    TextField("Ciudad, dirección o gasolinera", text: $searchText)
-                        .textFieldStyle(RoundedBorderTextFieldStyle())
-                        .padding(.horizontal, 16)
-                        .focused($isSearchFieldFocused)
-                        .onChange(of: searchText) { _, newValue in
-                            viewModel.performGlobalSearch(query: newValue)
-                            places.update(newValue)
-                            placeFailed = false
-                        }
-                        .submitLabel(.search)
-                        .autocorrectionDisabled()
-                        .accessibilityLabel("Campo de búsqueda")
-
-                    if !searchText.isEmpty {
-                        Button(action: { searchText = "" }) {
-                            Image(systemName: "xmark.circle.fill")
-                                .foregroundColor(.gray)
-                        }
-                        .padding(.trailing, 16)
-                        .accessibilityLabel("Limpiar búsqueda")
+            List {
+                if query.isEmpty {
+                    if !viewModel.favoriteStations.isEmpty {
+                        Section("Tus favoritas") { rows(viewModel.favoriteStations) }
                     }
-                }
-                .padding(.top, 16)
-
-                List {
+                } else {
                     if !places.suggestions.isEmpty {
                         Section("Ver gasolineras cerca de…") {
                             ForEach(places.suggestions, id: \.self) { suggestion in
@@ -56,29 +35,53 @@ struct SearchView: View {
                         }
                     }
                     if !viewModel.globalSearchResults.isEmpty {
-                        Section("Gasolineras") {
-                            ForEach(viewModel.globalSearchResults) { gasolinera in
-                                NavigationLink(destination: GasolineraDetailView(gasolinera: gasolinera)) {
-                                    GasolineraRow(gasolinera: gasolinera)
-                                }
-                            }
-                        }
+                        Section("Gasolineras") { rows(viewModel.globalSearchResults) }
                     }
                 }
-                .listStyle(PlainListStyle())
             }
+            .listStyle(.plain)
+            .overlay { emptyState }
             .navigationTitle("Buscar")
+            .navigationBarTitleDisplayMode(.inline)
+            .searchable(text: $searchText, placement: .navigationBarDrawer(displayMode: .always),
+                        prompt: "Ciudad, dirección o gasolinera")
+            .searchFocused($isSearchFieldFocused)
+            .autocorrectionDisabled()
+            .onChange(of: searchText) { _, newValue in
+                viewModel.performGlobalSearch(query: newValue)
+                places.update(newValue)
+                placeFailed = false
+            }
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Cerrar") { dismiss() }
                 }
             }
-            .onAppear {
+            .task {
                 viewModel.performGlobalSearch(query: searchText)
-                // Enfocar automáticamente el TextField cuando la vista aparece
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
-                    self.isSearchFieldFocused = true
-                }
+                // El foco solo prende cuando la pantalla ya está presentada
+                try? await Task.sleep(nanoseconds: 500_000_000)
+                isSearchFieldFocused = true
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var emptyState: some View {
+        if query.isEmpty {
+            if viewModel.favoriteStations.isEmpty {
+                ContentUnavailableView("Busca dónde repostar", systemImage: "magnifyingglass",
+                                       description: Text("Escribe una ciudad o una dirección para ver sus precios, o el nombre de una gasolinera."))
+            }
+        } else if places.suggestions.isEmpty && viewModel.globalSearchResults.isEmpty && viewModel.searchedQuery == searchText {
+            ContentUnavailableView.search(text: query)
+        }
+    }
+
+    private func rows(_ stations: [Gasolinera]) -> some View {
+        ForEach(stations) { gasolinera in
+            NavigationLink(destination: GasolineraDetailView(gasolinera: gasolinera)) {
+                GasolineraRow(gasolinera: gasolinera)
             }
         }
     }

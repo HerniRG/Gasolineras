@@ -217,3 +217,16 @@ extension Gasolinera {
         }
     }
 }
+
+extension Gasolinera {
+    var localidadLegible: String { Format.placeName(localidad) }
+
+    /// Dirección y localidad, para mostrar
+    var ubicacion: String { "\(Format.placeName(direccion)), \(localidadLegible)" }
+
+    /// Añade la provincia solo cuando aporta algo
+    var ubicacionCompleta: String {
+        localidad.compare(provincia, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame
+            ? ubicacion : "\(ubicacion) (\(Format.placeName(provincia)))"
+    }
+}

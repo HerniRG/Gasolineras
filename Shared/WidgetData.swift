@@ -39,7 +39,7 @@ struct WidgetSnapshot: Codable, Equatable {
 
 extension WidgetSnapshot.Station {
     init(_ station: Gasolinera, price: Double) {
-        self.init(id: station.id, name: station.rotulo, town: station.localidad, price: price,
+        self.init(id: station.id, name: station.rotulo, town: station.localidadLegible, price: price,
                   distance: station.distancia, municipalityID: station.municipioID)
     }
 }

@@ -136,7 +136,7 @@ struct RouteMap: View {
             .font(.caption2.bold())
             .foregroundStyle(.white)
             .padding(5)
-            .background(.blue, in: Circle())
+            .background(Color.accentColor, in: Circle())
             .overlay(Circle().stroke(.white, lineWidth: 1.5))
     }
 

@@ -21,4 +21,30 @@ enum Format {
         let amount = abs(value).formatted(.number.precision(.fractionLength(3)).locale(locale))
         return value < 0 ? "\(amount) €/L bajo la media" : "\(amount) €/L sobre la media"
     }
+
+    private static let particles: Set<String> = ["de", "del", "la", "las", "los", "el", "y", "e", "a", "al", "en", "con"]
+    private static let romans: Set<String> = ["II", "III", "IV", "VI", "VII", "VIII", "IX", "XI", "XII", "XIII", "XXIII"]
+
+    /// El Ministerio publica muchos nombres en mayúsculas; los textos que ya mezclan se respetan
+    static func placeName(_ text: String) -> String {
+        // Basta con que casi todo vaya en mayúsculas: a veces se cuela un "km"
+        let letters = text.filter(\.isLetter)
+        guard letters.filter(\.isLowercase).count * 5 < letters.count else { return text }
+        // "CTRA.M-403" son dos palabras
+        let spaced = text.replacingOccurrences(of: "(\\p{L}{2,}\\.)(?=\\p{L})", with: "$1 ", options: .regularExpression)
+        return spaced.split(separator: " ").enumerated().map { index, part in
+            let word = String(part)
+            let bare = word.trimmingCharacters(in: .punctuationCharacters)
+            let lower = word.lowercased(with: locale)
+            if lower.hasPrefix("s/n") || bare.lowercased() == "km" { return lower }
+            // Carreteras, portales y números romanos
+            if word.contains(where: \.isNumber) || romans.contains(bare) { return word }
+            if index > 0 && particles.contains(lower) { return lower }
+            var startsWord = true
+            return String(lower.map { character -> String in
+                defer { startsWord = "-/(.".contains(character) }
+                return startsWord ? String(character).uppercased(with: locale) : String(character)
+            }.joined())
+        }.joined(separator: " ")
+    }
 }

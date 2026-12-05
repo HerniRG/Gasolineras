@@ -13,7 +13,7 @@ struct AlertsPermissionView: View {
                 VStack(spacing: 24) {
                     Image(systemName: "bell.badge.fill")
                         .font(.system(size: 64))
-                        .foregroundStyle(.green)
+                        .foregroundStyle(Color.accentColor)
                         .padding(.top, 40)
                         .accessibilityHidden(true)
                     Text("Que no se te escape una bajada")
@@ -23,7 +23,7 @@ struct AlertsPermissionView: View {
                                text: "Desliza una gasolinera en la lista o pulsa el corazón en su ficha.")
                     FeatureRow(icon: "bell.fill", color: .orange, title: "Te avisamos si bajan",
                                text: "iOS decide cuándo comprobar los precios, así que el aviso puede tardar horas.")
-                    FeatureRow(icon: "square.grid.2x2.fill", color: .blue, title: "Widget y Siri",
+                    FeatureRow(icon: "square.grid.2x2.fill", color: .purple, title: "Widget y Siri",
                                text: "Añade el widget a tu pantalla o pregunta: «Gasolinera más barata en Tu Gasolinera».")
                     if denied {
                         Text("Las notificaciones están desactivadas. Puedes permitirlas en Ajustes.")

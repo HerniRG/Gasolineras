@@ -19,7 +19,7 @@ struct VehicleDataView: View {
                     } label: {
                         VStack(spacing: 3) {
                             MDIcon(name: type.iconName, size: 32)
-                                .foregroundStyle(selected == type ? Color.white : Color.green)
+                                .foregroundStyle(selected == type ? Color.white : Color.accentColor)
                             Text(type.rawValue)
                                 .font(.subheadline.weight(.semibold))
                             Text("\(Int(type.liters)) L · \(type.consumption.formatted(.number.locale(Locale(identifier: "es_ES"))))")

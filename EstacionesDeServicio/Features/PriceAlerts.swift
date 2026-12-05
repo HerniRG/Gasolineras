@@ -79,7 +79,7 @@ enum PriceAlerts {
             guard let station = current.first(where: { $0.id == drop.stationID }) else { continue }
             let content = UNMutableNotificationContent()
             content.title = "Baja el precio en \(station.rotulo)"
-            content.body = "\(fuel.displayName): \(Format.price(drop.new)), antes \(Format.price(drop.old)). \(station.localidad)"
+            content.body = "\(fuel.displayName): \(Format.price(drop.new)), antes \(Format.price(drop.old)). \(station.localidadLegible)"
             content.sound = .default
             content.userInfo = ["stationID": station.id]
             try? await UNUserNotificationCenter.current().add(

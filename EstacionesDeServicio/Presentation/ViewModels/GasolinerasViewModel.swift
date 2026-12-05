@@ -78,6 +78,8 @@ final class GasolinerasViewModel: NSObject, ObservableObject, @preconcurrency CL
     /// Aviso no bloqueante cuando falla una actualización pero hay datos guardados
     @Published private(set) var refreshFailed = false
     @Published private(set) var globalSearchResults: [Gasolinera] = []
+    /// Texto al que corresponden los resultados, para no anunciar "sin resultados" antes de tiempo
+    @Published private(set) var searchedQuery = ""
 
     /// Gasolinera que se ha pedido abrir desde el widget o un aviso
     @Published var linkedStation: Gasolinera?
@@ -278,7 +280,9 @@ final class GasolinerasViewModel: NSObject, ObservableObject, @preconcurrency CL
         let prices = nearby.compactMap { $0.price(for: fuel) }
         let minimum = prices.min()
         averagePrice = prices.isEmpty ? nil : prices.reduce(0, +) / Double(prices.count)
+        // A igual precio, primero la más cercana
         cheapestGasolineras = nearby.filter { $0.price(for: fuel) == minimum }
+            .sorted { ($0.distancia ?? .infinity) < ($1.distancia ?? .infinity) }
         cheapestIDs = Set(cheapestGasolineras.map(\.id))
 
         // Las favoritas se muestran aunque estén fuera del radio
@@ -388,6 +392,7 @@ final class GasolinerasViewModel: NSObject, ObservableObject, @preconcurrency CL
         let terms = query.split(separator: " ").map(String.init)
         guard !terms.isEmpty else {
             globalSearchResults = []
+            searchedQuery = query
             return
         }
         let stations = gasolineras
@@ -399,7 +404,10 @@ final class GasolinerasViewModel: NSObject, ObservableObject, @preconcurrency CL
             let results = await Task.detached(priority: .userInitiated) {
                 StationSearch.search(stations, terms: terms)
             }.value
-            if !Task.isCancelled { globalSearchResults = results }
+            if !Task.isCancelled {
+                globalSearchResults = results
+                searchedQuery = query
+            }
         }
     }
 }

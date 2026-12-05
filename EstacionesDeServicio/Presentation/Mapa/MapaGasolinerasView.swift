@@ -62,10 +62,10 @@ struct MapaGasolinerasView: View {
                 position = .region(userRegion)
             }
         }
-        .onChange(of: viewModel.radius) { cheapestIndex = 0 }
+        // Con otras empatadas se vuelve a empezar por la más cercana
+        .onChange(of: viewModel.cheapestIDs) { cheapestIndex = 0 }
         .onChange(of: viewModel.place) {
             selected = nil
-            cheapestIndex = 0
             if let referenceRegion { withAnimation { position = .region(referenceRegion) } }
         }
     }
@@ -116,12 +116,14 @@ struct MapaGasolinerasView: View {
             HStack {
                 Image(systemName: "star.circle.fill")
                     .font(.title2)
-                    .foregroundStyle(.green)
+                    .foregroundStyle(Color.accentColor)
                 VStack(alignment: .leading) {
                     Text("Más barata en \(Int(viewModel.radius)) km")
                         .font(.subheadline.weight(.semibold))
                     if let price = viewModel.cheapestGasolineras.first?.price(for: viewModel.selectedFuelType) {
-                        Text("\(Format.price(price)) · \(viewModel.filteredGasolineras.count) gasolineras")
+                        Text(viewModel.cheapestGasolineras.count > 1
+                             ? "\(Format.price(price)) · \(viewModel.cheapestGasolineras.count) empatadas, primero la más cercana"
+                             : "\(Format.price(price)) · \(viewModel.filteredGasolineras.count) gasolineras")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
@@ -138,6 +140,28 @@ struct MapaGasolinerasView: View {
     }
 
     private func selectedCard(_ station: Gasolinera) -> some View {
+        VStack(spacing: 8) {
+            stationSummary(station)
+            // Con varias al mismo precio se puede pasar de una a otra sin cerrar la ficha
+            let cheapest = viewModel.cheapestGasolineras
+            if cheapest.count > 1, let index = cheapest.firstIndex(where: { $0.id == station.id }) {
+                Divider()
+                Button {
+                    cheapestIndex = index + 1
+                    showNextCheapest()
+                } label: {
+                    Label("Otra al mismo precio (\(index + 1) de \(cheapest.count))", systemImage: "arrow.right.circle.fill")
+                        .font(.subheadline.weight(.semibold))
+                        .frame(maxWidth: .infinity)
+                }
+            }
+        }
+        .padding()
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
+        .shadow(radius: 4, y: 2)
+    }
+
+    private func stationSummary(_ station: Gasolinera) -> some View {
         HStack(alignment: .top) {
             NavigationLink(destination: GasolineraDetailView(gasolinera: station)) {
                 GasolineraRow(gasolinera: station)
@@ -150,9 +174,6 @@ struct MapaGasolinerasView: View {
             }
             .accessibilityLabel("Cerrar")
         }
-        .padding()
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
-        .shadow(radius: 4, y: 2)
     }
 
     private func tap(_ cluster: StationCluster) {

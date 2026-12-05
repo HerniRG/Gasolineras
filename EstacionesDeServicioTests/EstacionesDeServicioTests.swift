@@ -196,14 +196,48 @@ final class RoutePlannerTests: XCTestCase {
 
     func testNavigationLinksKeepDestination() throws {
         let a = CLLocationCoordinate2D(latitude: 40, longitude: -3), b = CLLocationCoordinate2D(latitude: 39, longitude: -1)
-        let apple = try XCTUnwrap(StopNavigation.appleMaps.url(origin: nil, stop: a, destination: b)?.absoluteString)
+        let apple = try XCTUnwrap(StopNavigation.appleMaps.url(origin: nil, stops: [a], destination: b)?.absoluteString)
         XCTAssertTrue(apple.contains("waypoint=40.0,-3.0") && apple.contains("destination=39.0,-1.0"))
         XCTAssertFalse(apple.contains("source="))
         XCTAssertFalse(apple.contains("avoid="))
-        let free = try XCTUnwrap(StopNavigation.appleMaps.url(origin: nil, stop: a, destination: b, avoidTolls: true))
+        let free = try XCTUnwrap(StopNavigation.appleMaps.url(origin: nil, stops: [a], destination: b, avoidTolls: true))
         XCTAssertTrue(free.absoluteString.contains("avoid=tolls"))
-        let google = try XCTUnwrap(StopNavigation.googleMaps.url(origin: b, stop: a, destination: b)?.absoluteString)
+        let google = try XCTUnwrap(StopNavigation.googleMaps.url(origin: b, stops: [a], destination: b)?.absoluteString)
         XCTAssertTrue(google.contains("waypoints=40.0,-3.0") && google.contains("origin=39.0,-1.0"))
+    }
+
+    func testSeveralStopsKeepTheirOrder() throws {
+        let a = CLLocationCoordinate2D(latitude: 40, longitude: -3), b = CLLocationCoordinate2D(latitude: 39.5, longitude: -2)
+        let end = CLLocationCoordinate2D(latitude: 39, longitude: -1)
+        let apple = try XCTUnwrap(StopNavigation.appleMaps.url(origin: nil, stops: [a, b], destination: end)?.absoluteString)
+        XCTAssertTrue(apple.contains("waypoint=40.0,-3.0&waypoint=39.5,-2.0"))
+        let google = try XCTUnwrap(StopNavigation.googleMaps.url(origin: nil, stops: [a, b], destination: end)?.absoluteString)
+        XCTAssertTrue(google.contains("waypoints=40.0,-3.0%7C39.5,-2.0"))
+        // Waze solo admite un destino: va a la primera parada
+        let waze = try XCTUnwrap(StopNavigation.waze.url(origin: nil, stops: [a, b], destination: end)?.absoluteString)
+        XCTAssertEqual(waze, "waze://?ll=40.0,-3.0&navigate=yes")
+    }
+
+    func testReachGrowsWithEarlierStops() {
+        func stop(_ km: Double) -> RouteStop { RouteStop(station: station("\(km)"), price: 1.5, offset: 0, along: km * 1000) }
+        func status(_ km: Double, _ stops: [RouteStop]) -> FuelReach.Status {
+            RoutePlanner.reach(before: km * 1000, stops: stops, currentRange: 178_000, fullRange: 700_000).status(at: km * 1000)
+        }
+        XCTAssertEqual(status(100, []), .fine)
+        XCTAssertEqual(status(170, []), .tight)
+        XCTAssertEqual(status(250, []), .out)
+        XCTAssertEqual(status(250, [stop(120)]), .fine)
+        // La propia gasolinera, o una posterior, no amplía el alcance hasta ella
+        XCTAssertEqual(status(250, [stop(250), stop(300)]), .out)
+        // Tampoco una parada a la que no se llega
+        XCTAssertEqual(status(300, [stop(250)]), .out)
+    }
+
+    func testShortfallWithChosenStops() {
+        func stop(_ km: Double) -> RouteStop { RouteStop(station: station("\(km)"), price: 1.5, offset: 0, along: km * 1000) }
+        XCTAssertNil(RoutePlanner.shortfall(length: 500_000, stops: [stop(150)], currentRange: 200_000, fullRange: 500_000))
+        XCTAssertEqual(RoutePlanner.shortfall(length: 500_000, stops: [stop(300)], currentRange: 200_000, fullRange: 500_000), 180_000)
+        XCTAssertEqual(RoutePlanner.shortfall(length: 900_000, stops: [stop(100)], currentRange: 200_000, fullRange: 500_000), 550_000)
     }
 }
 
@@ -257,5 +291,54 @@ final class AlertAndWidgetTests: XCTestCase {
         let snapshot = WidgetSnapshot.sample
         snapshot.save(to: defaults)
         XCTAssertTrue(snapshot.hasSameContent(as: WidgetSnapshot.load(from: defaults)))
+    }
+}
+
+final class ConcurrentResultsTests: XCTestCase {
+    func testKeepsOrderAndSeparatesFailures() async {
+        let results = await concurrentResults([30, 10, -1, 20]) { value -> Int in
+            guard value >= 0 else { throw URLError(.badURL) }
+            try await Task.sleep(nanoseconds: UInt64(value) * 1_000_000)
+            return value
+        }
+        XCTAssertEqual(results.map { try? $0.get() }, [30, 10, nil, 20])
+    }
+
+    func testCancellationReachesTheRequests() async {
+        let task = Task {
+            await concurrentResults([1, 2, 3]) { _ in try await Task.sleep(nanoseconds: 30_000_000_000) }
+        }
+        task.cancel()
+        let results = await task.value
+        XCTAssertEqual(results.count, 3)
+        XCTAssertTrue(results.allSatisfy { (try? $0.get()) == nil })
+    }
+
+    /// Reproduce las condiciones del fallo "Pure virtual function called"
+    func testSurvivesManyRepeatedBatches() async {
+        for _ in 0..<2000 {
+            let results = await concurrentResults([1, 2, 3, 4, 5]) { value -> Int in
+                await Task.yield()
+                return value
+            }
+            XCTAssertEqual(results.count, 5)
+        }
+    }
+}
+
+final class PlaceNameTests: XCTestCase {
+    func testUppercaseAddressesBecomeReadable() {
+        XCTAssertEqual(Format.placeName("CALLE JOSE PAULETE"), "Calle Jose Paulete")
+        XCTAssertEqual(Format.placeName("AVENIDA NUESTRA SRA. DE FATIMA, 22"), "Avenida Nuestra Sra. de Fatima, 22")
+        XCTAssertEqual(Format.placeName("CARRETERA N-340 KM. 12,5 S/N"), "Carretera N-340 km. 12,5 s/n")
+        XCTAssertEqual(Format.placeName("LAS ROZAS DE MADRID"), "Las Rozas de Madrid")
+        XCTAssertEqual(Format.placeName("PLAZA ALFONSO XIII"), "Plaza Alfonso XIII")
+        XCTAssertEqual(Format.placeName("RIVAS-VACIAMADRID"), "Rivas-Vaciamadrid")
+        XCTAssertEqual(Format.placeName("CTRA.M-403 (GETAFE-VILLAVERDE) km 2"), "Ctra. M-403 (Getafe-Villaverde) km 2")
+    }
+
+    func testMixedCaseIsKeptAndProvinceNotRepeated() {
+        XCTAssertEqual(Format.placeName("Calle de la Y"), "Calle de la Y")
+        XCTAssertEqual(station("1", town: "MADRID").ubicacionCompleta, "Calle 1, Madrid")
     }
 }

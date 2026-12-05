@@ -32,9 +32,9 @@ extension FuelType {
     /// Color del icono. En el gasóleo se sigue el negro de los surtidores
     var color: Color {
         switch self {
-        case .gasolina95, .gasolina95Premium, .gasolina98: return .green
+        case .gasolina95, .gasolina95Premium, .gasolina98: return Color("marca")
         case .gasoleoA, .gasoleoPremium: return .primary
-        case .dieselRenovable: return .green
+        case .dieselRenovable: return Color("marca")
         case .gasoleoB: return .brown
         case .glp: return .orange
         case .gnc, .gnl: return .teal

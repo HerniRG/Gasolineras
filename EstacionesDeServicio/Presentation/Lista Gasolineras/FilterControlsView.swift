@@ -42,13 +42,6 @@ struct FilterControlsView: View {
                 .font(.subheadline)
             }
 
-            if showsListOptions {
-                Picker("Ordenar por", selection: $viewModel.sortOption) {
-                    ForEach(SortOption.allCases) { Text($0.rawValue).tag($0) }
-                }
-                .pickerStyle(.segmented)
-            }
-
             if viewModel.isPartial {
                 Label(viewModel.isRefreshing ? "Mostrando tu zona. Cargando el resto de España…" : "Solo se ha podido cargar tu zona",
                       systemImage: viewModel.isRefreshing ? "arrow.down.circle" : "wifi.exclamationmark")
@@ -57,22 +50,11 @@ struct FilterControlsView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
 
-            if let updated = viewModel.lastUpdated {
-                HStack {
-                    if viewModel.refreshFailed {
-                        Label("No se pudo actualizar", systemImage: "wifi.exclamationmark")
-                            .foregroundStyle(.orange)
-                    }
-                    Text("Precios de \(updated, format: .relative(presentation: .named))")
-                    if viewModel.isRefreshing {
-                        ProgressView()
-                            .controlSize(.mini)
-                            .accessibilityLabel("Actualizando precios")
-                    }
-                    Spacer()
-                    if showsListOptions, let average = viewModel.averagePrice {
-                        Text("Media \(Format.price(average))")
-                    }
+            if showsListOptions || viewModel.lastUpdated != nil {
+                HStack(spacing: 6) {
+                    status
+                    Spacer(minLength: 8)
+                    if showsListOptions { sortMenu }
                 }
                 .font(.caption)
                 .foregroundStyle(.secondary)
@@ -83,6 +65,45 @@ struct FilterControlsView: View {
         .background(.bar)
         // La barra de filtros no debe comerse la pantalla ni recortar sus etiquetas
         .dynamicTypeSize(...DynamicTypeSize.xLarge)
+    }
+
+    @ViewBuilder
+    private var status: some View {
+        if let updated = viewModel.lastUpdated {
+            if viewModel.refreshFailed {
+                Image(systemName: "wifi.exclamationmark")
+                    .foregroundStyle(.orange)
+                    .accessibilityLabel("No se pudo actualizar")
+            }
+            VStack(alignment: .leading, spacing: 1) {
+                if showsListOptions, let average = viewModel.averagePrice {
+                    Text("Media \(Format.price(average))")
+                }
+                Text("\(viewModel.refreshFailed ? "Sin actualizar · precios" : "Precios") de \(updated, format: .relative(presentation: .named))")
+            }
+            if viewModel.isRefreshing {
+                ProgressView()
+                    .controlSize(.mini)
+                    .accessibilityLabel("Actualizando precios")
+            }
+        }
+    }
+
+    private var sortMenu: some View {
+        Menu {
+            Picker("Ordenar por", selection: $viewModel.sortOption) {
+                ForEach(SortOption.allCases) { Text($0.rawValue).tag($0) }
+            }
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: "arrow.up.arrow.down")
+                Text(viewModel.sortOption.rawValue)
+            }
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(Color.accentColor)
+            .padding(.vertical, 6)
+        }
+        .accessibilityLabel("Ordenar por \(viewModel.sortOption.rawValue)")
     }
 
     private func toggle(_ title: String, icon: String, isOn: Binding<Bool>) -> some View {

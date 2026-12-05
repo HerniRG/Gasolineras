@@ -106,7 +106,7 @@ struct FavoritesSettingsView: View {
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(station.rotulo)
-                            Text("\(station.direccion), \(station.localidad)")
+                            Text(station.ubicacion)
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                                 .lineLimit(2)

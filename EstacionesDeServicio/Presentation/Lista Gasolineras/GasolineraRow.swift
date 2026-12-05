@@ -26,14 +26,14 @@ struct GasolineraRow: View {
                             .accessibilityLabel("Favorita")
                     }
                 }
-                Text("\(gasolinera.direccion), \(gasolinera.localidad)")
+                Text(gasolinera.ubicacion)
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .lineLimit(2)
                 HStack(spacing: 10) {
                     if let distance = gasolinera.distancia {
                         tag(Format.distance(distance), icon: "location.fill")
-                            .foregroundStyle(.blue)
+                            .foregroundStyle(.secondary)
                     }
                     if gasolinera.horario == "L-D: 24H" {
                         tag("24 h", icon: "clock")
@@ -45,7 +45,7 @@ struct GasolineraRow: View {
                 }
                 if viewModel.cheapestIDs.contains(gasolinera.id) {
                     tag("Mejor precio", icon: "star.fill")
-                        .foregroundStyle(.green)
+                        .foregroundStyle(Color.accentColor)
                 }
             }
 
@@ -67,7 +67,7 @@ struct GasolineraRow: View {
                     if let average = viewModel.averagePrice, gasolinera.distancia.map({ $0 <= viewModel.radius * 1000 }) == true {
                         Text(Format.difference(price - average))
                             .font(.caption2)
-                            .foregroundStyle(price <= average ? .green : .red)
+                            .foregroundStyle(price <= average ? Color.accentColor : .red)
                     }
                 } else {
                     Text("Sin \(viewModel.selectedFuelType.displayName)")

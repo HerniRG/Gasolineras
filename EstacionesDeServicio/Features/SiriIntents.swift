@@ -41,7 +41,7 @@ struct CheapestStationIntent: AppIntent {
               let price = best.price(for: selected) else {
             return .result(dialog: "No encuentro gasolineras con \(selected.displayName) a menos de \(Int(radius)) kilómetros.")
         }
-        let text = "La más barata de \(selected.displayName) es \(best.rotulo), en \(best.direccion), \(best.localidad): \(Format.price(price)), a \(Format.distance(best.distancia ?? 0))."
+        let text = "La más barata de \(selected.displayName) es \(best.rotulo), en \(best.ubicacion): \(Format.price(price)), a \(Format.distance(best.distancia ?? 0))."
         return .result(dialog: "\(text)")
     }
 }

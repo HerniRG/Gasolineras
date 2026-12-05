@@ -3,6 +3,8 @@ import MapKit
 
 struct GasolineraDetailView: View {
     let gasolinera: Gasolinera
+    /// El viaje desde el que se ha abierto la ficha, para poder añadirla como parada
+    var trip: RouteModel?
     @EnvironmentObject var viewModel: GasolinerasViewModel
 
     @State private var isShowingNavigationOptions = false
@@ -24,7 +26,7 @@ struct GasolineraDetailView: View {
                                                                 latitudinalMeters: 700, longitudinalMeters: 700)),
                     interactionModes: []) {
                     Marker(gasolinera.rotulo, systemImage: "fuelpump.fill", coordinate: gasolinera.coordinate)
-                        .tint(.green)
+                        .tint(Color.accentColor)
                 }
                 .frame(height: 180)
                 .listRowInsets(EdgeInsets())
@@ -32,36 +34,36 @@ struct GasolineraDetailView: View {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(gasolinera.rotulo)
                         .font(.title.bold())
-                    Text("\(gasolinera.direccion), \(gasolinera.localidad) (\(gasolinera.provincia))")
+                    Text(gasolinera.ubicacionCompleta)
                         .foregroundStyle(.secondary)
                         .textSelection(.enabled)
                     HStack(spacing: 12) {
                         if let distance = gasolinera.distancia {
                             badge(Format.distance(distance), icon: "location.fill")
-                                .foregroundStyle(.blue)
+                                .foregroundStyle(.secondary)
                         }
                         if let open = gasolinera.isOpen() {
                             badge(open ? "Abierta ahora" : "Cerrada ahora", icon: "clock.fill")
-                                .foregroundStyle(open ? .green : .red)
+                                .foregroundStyle(open ? Color.accentColor : .red)
                         }
                     }
                     .font(.subheadline.weight(.medium))
                 }
                 .padding(.vertical, 4)
 
-                Button {
-                    if let app = NavigationApp.installed.first(where: { $0.rawValue == preferredApp }) {
-                        app.open(gasolinera)
-                    } else {
-                        isShowingNavigationOptions = true
+                if let trip {
+                    TripStopRows(model: trip, station: gasolinera)
+                    Button("Ir solo a esta gasolinera", action: directions)
+                        .font(.subheadline)
+                } else {
+                    Button(action: directions) {
+                        badge("Cómo llegar", icon: "arrow.triangle.turn.up.right.diamond.fill")
+                            .font(.headline)
+                            .frame(maxWidth: .infinity)
                     }
-                } label: {
-                    badge("Cómo llegar", icon: "arrow.triangle.turn.up.right.diamond.fill")
-                        .font(.headline)
-                        .frame(maxWidth: .infinity)
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.large)
                 }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.large)
             }
 
             Section {
@@ -122,6 +124,14 @@ struct GasolineraDetailView: View {
         }
     }
 
+    private func directions() {
+        if let app = NavigationApp.installed.first(where: { $0.rawValue == preferredApp }) {
+            app.open(gasolinera)
+        } else {
+            isShowingNavigationOptions = true
+        }
+    }
+
     private func badge(_ text: String, icon: String) -> some View {
         HStack(spacing: 5) {
             Image(systemName: icon)
@@ -130,7 +140,7 @@ struct GasolineraDetailView: View {
     }
 
     private var shareText: String {
-        var text = "\(gasolinera.rotulo) · \(gasolinera.direccion), \(gasolinera.localidad)"
+        var text = "\(gasolinera.rotulo) · \(gasolinera.ubicacion)"
         if let price = gasolinera.price(for: viewModel.selectedFuelType) {
             text += "\n\(viewModel.selectedFuelType.displayName): \(Format.price(price))"
         }
@@ -147,7 +157,7 @@ struct GasolineraDetailView: View {
                 if let average = averages[fuel] {
                     Text(Format.difference(price - average))
                         .font(.caption)
-                        .foregroundStyle(price <= average ? .green : .red)
+                        .foregroundStyle(price <= average ? Color.accentColor : .red)
                 }
             }
             Spacer()
@@ -160,6 +170,32 @@ struct GasolineraDetailView: View {
             }
         }
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// Acciones de la ficha cuando se abre desde una ruta
+private struct TripStopRows: View {
+    @ObservedObject var model: RouteModel
+    let station: Gasolinera
+    @AppStorage(SettingsKey.avoidTolls) private var avoidTolls = false
+    @EnvironmentObject var viewModel: GasolinerasViewModel
+
+    var body: some View {
+        if let stop = model.stops.first(where: { $0.id == station.id }),
+           let reach = model.reach(to: stop.along, liters: viewModel.fuelTankLiters, consumption: viewModel.consumption),
+           reach.status(at: stop.along) != .fine {
+            VStack(alignment: .leading, spacing: 4) {
+                FuelReachLabel(status: reach.status(at: stop.along))
+                Text("Está en el km \(Int(stop.along / 1000)) y el depósito te da hasta el \(Int(reach.limit / 1000)). Añade antes una parada.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        StopToggleButton(model: model, station: station)
+        if let destination = model.destination {
+            StopNavigationButton(stations: model.stations(including: station), origin: model.origin?.coordinate,
+                                 destination: destination.coordinate, avoidTolls: avoidTolls)
+        }
     }
 }
 

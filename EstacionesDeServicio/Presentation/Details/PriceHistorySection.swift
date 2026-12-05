@@ -6,30 +6,54 @@ struct PriceHistorySection: View {
     let fuel: FuelType
 
     private enum State_ {
-        case loading, failed, loaded([PricePoint])
+        case loading, failed
+        /// `complete` es falso mientras solo han llegado los últimos 7 días
+        case loaded([PricePoint], complete: Bool, failedRest: Bool)
     }
 
     @State private var state = State_.loading
-    @State private var days = 30
+    @State private var days = 7
     @State private var attempt = 0
+
+    /// Alto del gráfico, reservado desde el principio para que la ficha no salte
+    private let chartHeight: CGFloat = 160
 
     var body: some View {
         Section {
+            Picker("Periodo", selection: $days) {
+                Text("7 días").tag(7)
+                Text("30 días").tag(30)
+            }
+            .pickerStyle(.segmented)
+
             switch state {
             case .loading:
-                HStack(spacing: 10) {
-                    ProgressView()
-                    Text("Consultando precios anteriores…").foregroundStyle(.secondary)
-                }
+                waiting
             case .failed:
-                Button("No se pudo cargar. Reintentar") { attempt += 1 }
-            case .loaded(let all):
-                content(all)
+                retryButton
+            case .loaded(let all, let complete, let failedRest):
+                if days == 30 && !complete {
+                    if failedRest { retryButton } else { waiting }
+                } else {
+                    content(all)
+                }
             }
         } header: {
             Text("Evolución de \(fuel.displayName)")
         }
         .task(id: "\(fuel.rawValue)-\(attempt)") { await load() }
+    }
+
+    private var waiting: some View {
+        VStack(spacing: 10) {
+            ProgressView()
+            Text("Consultando precios anteriores…").foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity, minHeight: chartHeight + 40)
+    }
+
+    private var retryButton: some View {
+        Button("No se pudo cargar. Reintentar") { attempt += 1 }
     }
 
     @ViewBuilder
@@ -44,14 +68,8 @@ struct PriceHistorySection: View {
             let low = prices.min()!, high = prices.max()!
             let current = points.last!.price
 
-            Picker("Periodo", selection: $days) {
-                Text("7 días").tag(7)
-                Text("30 días").tag(30)
-            }
-            .pickerStyle(.segmented)
-
             Label(verdict(current - average), systemImage: current <= average ? "arrow.down.circle.fill" : "arrow.up.circle.fill")
-                .foregroundStyle(current <= average ? .green : .red)
+                .foregroundStyle(current <= average ? Color.accentColor : .red)
                 .font(.subheadline.weight(.semibold))
 
             Chart {
@@ -64,7 +82,7 @@ struct PriceHistorySection: View {
                     .foregroundStyle(.secondary)
             }
             .chartYScale(domain: (low - 0.01)...(high + 0.01))
-            .frame(height: 160)
+            .frame(height: chartHeight)
             .padding(.vertical, 6)
             .accessibilityLabel("Precio entre \(Format.price(low)) y \(Format.price(high))")
 
@@ -84,6 +102,7 @@ struct PriceHistorySection: View {
         return "Hoy: \(Format.difference(difference)) de \(days) días"
     }
 
+    /// Primero la última semana, que llega antes; después el resto del mes
     private func load() async {
         guard let municipality = gasolinera.municipioID else {
             state = .failed
@@ -91,13 +110,26 @@ struct PriceHistorySection: View {
         }
         state = .loading
         do {
-            var points = try await PriceHistoryService.shared.history(stationID: gasolinera.id, municipality: municipality, fuel: fuel)
-            if let today = gasolinera.price(for: fuel) {
-                points.append(PricePoint(date: Calendar.current.startOfDay(for: Date()), price: today))
+            let week = try await history(municipality, days: 7)
+            state = .loaded(week, complete: false, failedRest: false)
+            do {
+                state = .loaded(try await history(municipality, days: 30), complete: true, failedRest: false)
+            } catch {
+                if !Task.isCancelled { state = .loaded(week, complete: false, failedRest: true) }
             }
-            state = .loaded(points)
         } catch {
             if !Task.isCancelled { state = .failed }
         }
+    }
+
+    private func history(_ municipality: String, days: Int) async throws -> [PricePoint] {
+        var points = try await PriceHistoryService.shared.history(stationID: gasolinera.id, municipality: municipality,
+                                                                  fuel: fuel, days: days)
+        // Una consulta cancelada devuelve datos a medias
+        try Task.checkCancellation()
+        if let today = gasolinera.price(for: fuel) {
+            points.append(PricePoint(date: Calendar.current.startOfDay(for: Date()), price: today))
+        }
+        return points
     }
 }

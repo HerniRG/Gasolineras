@@ -19,17 +19,17 @@ struct WhatsNewView: View {
                         .padding(.bottom, 6)
                     FeatureRow(icon: "bolt.fill", color: .yellow, title: "Más rápida y con mapa nuevo",
                                text: "Precios al instante y gasolineras agrupadas en el mapa.")
-                    FeatureRow(icon: "point.topleft.down.to.point.bottomright.curvepath", color: .blue, title: "Gasolineras en tu ruta",
+                    FeatureRow(icon: "point.topleft.down.to.point.bottomright.curvepath", color: .teal, title: "Gasolineras en tu ruta",
                                text: "Elige destino y compara las paradas contando el desvío.")
                     FeatureRow(icon: "mappin.and.ellipse", color: .red, title: "Busca cualquier lugar",
                                text: "Mira los precios de otra ciudad antes de ir.")
                     FeatureRow(icon: "chart.xyaxis.line", color: .indigo, title: "Histórico de precios",
                                text: "En cada ficha, la evolución de los últimos 30 días.")
-                    FeatureRow(icon: "heart.fill", color: .pink, title: "Favoritas y avisos",
+                    FeatureRow(icon: "bell.fill", color: .orange, title: "Favoritas y avisos",
                                text: "Recibe un aviso cuando baje el precio de tus gasolineras.")
-                    FeatureRow(icon: "square.grid.2x2.fill", color: .teal, title: "Widget y Siri",
+                    FeatureRow(icon: "square.grid.2x2.fill", color: .purple, title: "Widget y Siri",
                                text: "El mejor precio en tu pantalla de inicio o preguntando a Siri.")
-                    FeatureRow(icon: "fuelpump.fill", color: .orange, title: "Más combustibles",
+                    FeatureRow(icon: "fuelpump.fill", color: .accentColor, title: "Más combustibles",
                                text: "Diésel Renovable, AdBlue, 95 Premium y Gasóleo B.")
                 }
                 .padding(.horizontal)
@@ -42,7 +42,7 @@ struct WhatsNewView: View {
                 .font(.headline)
             } else {
                 Label("Avisos activados", systemImage: "checkmark.circle.fill")
-                    .foregroundStyle(.green)
+                    .foregroundStyle(Color.accentColor)
             }
             OnboardingButton(title: "Continuar") { dismiss() }
         }

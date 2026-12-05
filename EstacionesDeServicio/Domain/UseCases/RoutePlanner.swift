@@ -13,6 +13,20 @@ struct RouteStretch: Identifiable {
     var tier: Tier
 }
 
+/// Hasta dónde se puede llegar, en metros desde el origen
+struct FuelReach: Equatable {
+    enum Status { case fine, tight, out }
+
+    /// Último punto al que se llega conservando el margen
+    let comfortable: Double
+    /// Último punto al que se llega apurando el depósito
+    let limit: Double
+
+    func status(at along: Double) -> Status {
+        along > limit ? .out : (along > comfortable ? .tight : .fine)
+    }
+}
+
 struct FuelPlan {
     var stops: [RouteStop] = []
     /// Kilómetro (en metros) a partir del cual no hay ninguna gasolinera al alcance
@@ -75,6 +89,31 @@ enum RoutePlanner {
             available = fullRange * safety
         }
         return plan
+    }
+
+    /// Alcance al ir hacia un punto, llenando en las paradas elegidas que quedan antes
+    static func reach(before along: Double, stops: [RouteStop], currentRange: Double, fullRange: Double) -> FuelReach {
+        var position = 0.0
+        var range = currentRange
+        for next in stops.map(\.along).sorted() where next < along {
+            // A una parada a la que no se llega no se puede repostar
+            if next - position > range { break }
+            position = next
+            range = fullRange
+        }
+        return FuelReach(comfortable: position + range * safety, limit: position + range)
+    }
+
+    /// Punto (en metros) donde se agota el margen parando solo en las gasolineras dadas, llenando en cada una
+    static func shortfall(length: Double, stops: [RouteStop], currentRange: Double, fullRange: Double) -> Double? {
+        var position = 0.0
+        var available = currentRange * safety
+        for next in stops.map(\.along).sorted() + [length] {
+            if next - position > available { return position + available }
+            position = next
+            available = fullRange * safety
+        }
+        return nil
     }
 
     /// Ahorro frente al precio medio de la ruta, descontando el desvío
