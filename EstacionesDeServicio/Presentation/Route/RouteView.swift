@@ -56,6 +56,8 @@ final class RouteModel: ObservableObject {
     /// Búsqueda de gasolineras en curso; solo vale la última
     var stopsTask: Task<Void, Never>?
     var detourTask: Task<Void, Never>?
+    /// Sigue el viaje en curso; vive con la ruta para no perderse al cambiar de pestaña
+    let tracker = TripTracker()
 }
 
 enum RouteOrder: String, CaseIterable { case cost = "Más baratas", along = "En orden de ruta" }
@@ -102,6 +104,7 @@ struct RouteView: View {
         }
         // Al cambiar lo que queda en el depósito se vuelve a la recomendación
         .onChange(of: model.fuelLevel) { model.selectedStretch = nil }
+        .onChange(of: model.chosen) { model.tracker.update(stops: trackedStops) }
         .onChange(of: maxOffset) { findStops() }
         .onChange(of: avoidTolls) { useRoute() }
         .onChange(of: viewModel.selectedFuelType) { findStops() }
@@ -200,6 +203,11 @@ struct RouteView: View {
             }
             .buttonStyle(.borderless)
             tolls
+            TripTrackingRow(tracker: model.tracker, stops: trackedStops) {
+                guard let destination = model.destination else { return }
+                model.tracker.start(path: model.path, stops: trackedStops, destination: destination.name,
+                                    fuel: viewModel.selectedFuelType.displayName)
+            }
             DisclosureGroup(tripSettings) {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("¿Cuánto llevas en el depósito?").font(.subheadline)
@@ -246,6 +254,13 @@ struct RouteView: View {
         var parts = [viewModel.selectedFuelType.displayName, "desvío \(Format.distance(maxOffset))"]
         if let range = currentRange { parts.append("llegas a \(Int(range / 1000)) km") }
         return parts.joined(separator: " · ")
+    }
+
+    /// Las paradas de las que avisar durante el viaje: las elegidas; si no, las recomendadas
+    private var trackedStops: [RouteStop] {
+        if !model.myStops.isEmpty { return model.myStops }
+        if let plan = fuelPlan, !plan.stops.isEmpty { return plan.stops }
+        return cheapest.first.map { [$0] } ?? []
     }
 
     private var currentStretches: [RouteStretch] {
@@ -639,6 +654,7 @@ struct RouteView: View {
         task?.cancel()
         model.stopsTask?.cancel()
         model.detourTask?.cancel()
+        model.tracker.stop()
         model.detours = [:]
         model.route = nil
         model.fastest = nil
@@ -744,5 +760,43 @@ struct RouteView: View {
 
     private func duration(_ seconds: TimeInterval) -> String {
         Duration.seconds(seconds).formatted(.units(allowed: [.hours, .minutes], width: .narrow))
+    }
+}
+
+/// Activa el seguimiento del viaje: la próxima parada y los km que faltan en la pantalla de bloqueo
+struct TripTrackingRow: View {
+    @ObservedObject var tracker: TripTracker
+    let stops: [RouteStop]
+    let start: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if tracker.isActive {
+                Label(status, systemImage: "location.fill")
+                    .font(.subheadline.weight(.semibold))
+                Button("Dejar de seguir el viaje", role: .destructive) { tracker.stop() }
+                    .font(.subheadline)
+            } else {
+                Button(action: start) {
+                    Label("Seguir el viaje", systemImage: "location.fill")
+                        .font(.subheadline.weight(.semibold))
+                }
+                .disabled(stops.isEmpty)
+                Text("Verás la próxima parada y los km que faltan en la pantalla de bloqueo mientras navegas con tu aplicación. Usa la ubicación en segundo plano.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            if let message = tracker.message {
+                Text(message).font(.caption).foregroundStyle(.orange)
+            }
+        }
+        .buttonStyle(.borderless)
+    }
+
+    private var status: String {
+        guard let progress = tracker.progress else { return "Buscando tu posición…" }
+        if progress.isOffRoute { return "Fuera de la ruta" }
+        guard let next = progress.next, let meters = progress.metersToNext else { return "Sin más paradas en la ruta" }
+        return "Próxima: \(Format.placeName(next.station.rotulo)), en \(Format.distance(meters))"
     }
 }

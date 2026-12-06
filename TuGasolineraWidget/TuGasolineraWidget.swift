@@ -190,5 +190,6 @@ struct TuGasolineraWidgets: WidgetBundle {
     var body: some Widget {
         CheapestWidget()
         FavoritesWidget()
+        TripLiveActivity()
     }
 }

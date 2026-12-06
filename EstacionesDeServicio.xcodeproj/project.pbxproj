@@ -450,7 +450,7 @@
 				INFOPLIST_FILE = EstacionesDeServicio/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "Tu Gasolinera";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.travel";
-				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "Usamos tu ubicación para mostrar las gasolineras más cercanas, calcular rutas y ofrecer el mejor precio en el widget y en Siri.";
+				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "Usamos tu ubicación para mostrar las gasolineras más cercanas, calcular rutas, ofrecer el mejor precio en el widget y en Siri y, si lo activas en un viaje, avisarte de la próxima parada aunque la app esté en segundo plano.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
@@ -487,7 +487,7 @@
 				INFOPLIST_FILE = EstacionesDeServicio/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "Tu Gasolinera";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.travel";
-				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "Usamos tu ubicación para mostrar las gasolineras más cercanas, calcular rutas y ofrecer el mejor precio en el widget y en Siri.";
+				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "Usamos tu ubicación para mostrar las gasolineras más cercanas, calcular rutas, ofrecer el mejor precio en el widget y en Siri y, si lo activas en un viaje, avisarte de la próxima parada aunque la app esté en segundo plano.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
