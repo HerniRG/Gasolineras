@@ -2,7 +2,7 @@ import SwiftUI
 
 /// Novedades para quien ya tenía la app instalada
 struct WhatsNewView: View {
-    static let version = "1.2"
+    static let version = "1.3"
     static let seenKey = "whatsNewSeen"
 
     @Environment(\.dismiss) private var dismiss
@@ -17,20 +17,14 @@ struct WhatsNewView: View {
                         .multilineTextAlignment(.center)
                         .padding(.top, 20)
                         .padding(.bottom, 6)
-                    FeatureRow(icon: "bolt.fill", color: .yellow, title: "Más rápida y con mapa nuevo",
-                               text: "Precios al instante y gasolineras agrupadas en el mapa.")
-                    FeatureRow(icon: "point.topleft.down.to.point.bottomright.curvepath", color: .teal, title: "Gasolineras en tu ruta",
-                               text: "Elige destino y compara las paradas contando el desvío.")
-                    FeatureRow(icon: "mappin.and.ellipse", color: .red, title: "Busca cualquier lugar",
-                               text: "Mira los precios de otra ciudad antes de ir.")
-                    FeatureRow(icon: "chart.xyaxis.line", color: .indigo, title: "Histórico de precios",
-                               text: "En cada ficha, la evolución de los últimos 30 días.")
-                    FeatureRow(icon: "bell.fill", color: .orange, title: "Favoritas y avisos",
-                               text: "Recibe un aviso cuando baje el precio de tus gasolineras.")
-                    FeatureRow(icon: "square.grid.2x2.fill", color: .purple, title: "Widget y Siri",
-                               text: "El mejor precio en tu pantalla de inicio o preguntando a Siri.")
-                    FeatureRow(icon: "fuelpump.fill", color: .accentColor, title: "Más combustibles",
-                               text: "Diésel Renovable, AdBlue, 95 Premium y Gasóleo B.")
+                    FeatureRow(icon: "location.fill", color: .teal, title: "Sigue tu viaje",
+                               text: "La próxima parada y los km que faltan, en la pantalla de bloqueo y la Dynamic Island mientras navegas.")
+                    FeatureRow(icon: "clock.fill", color: .orange, title: "Desvío y horario a tu llegada",
+                               text: "Cada gasolinera de la ruta indica cuánto te desvía y si estará abierta cuando llegues.")
+                    FeatureRow(icon: "square.grid.2x2.fill", color: .purple, title: "Widgets a tu medida",
+                               text: "Elige el combustible de cada widget y ponlo también en la pantalla de bloqueo.")
+                    FeatureRow(icon: "mic.fill", color: .indigo, title: "Siri te entiende mejor",
+                               text: "Pídele la más barata, que te lleve hasta ella o los precios de tus favoritas.")
                 }
                 .padding(.horizontal)
             }
