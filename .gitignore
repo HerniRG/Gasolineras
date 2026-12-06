@@ -21,3 +21,4 @@ Icon
 # Datos personales de cada usuario
 xcuserdata/
 *.xcuserstate
+.secrets/
