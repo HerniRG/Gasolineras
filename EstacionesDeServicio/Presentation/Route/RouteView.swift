@@ -1,65 +1,6 @@
 import SwiftUI
 import MapKit
 
-@MainActor
-final class RouteModel: ObservableObject {
-    @Published var origin: Place?          // nil: ubicación actual
-    @Published var destination: Place?
-    @Published var originText = ""
-    @Published var destinationText = ""
-    @Published var route: MKRoute?
-    /// La ruta más rápida y, si lleva peajes, la alternativa que los evita
-    @Published var fastest: MKRoute?
-    @Published var tollFree: MKRoute?
-    @Published var stops: [RouteStop] = [] { didSet { updateOpenStops() } }
-    @Published var path = RoutePath([])
-    /// Desvío real por carretera (un sentido, en metros) de las candidatas, calculado con el navegador de Apple
-    @Published var detours: [String: Double] = [:]
-    /// Las que no se sabe que estén cerradas a la hora de llegada: son las que se recomiendan
-    private(set) var openStops: [RouteStop] = []
-    /// Parte del depósito disponible al salir; `nil` si no se indica
-    @Published var fuelLevel: Double?
-    @Published var selectedStretch: Int?
-    @Published var isLoading = false
-    @Published var message: String?
-    /// Gasolineras que el usuario ha elegido como paradas
-    @Published var chosen: Set<String> = []
-
-    /// Hora estimada de paso por un punto de la ruta, saliendo ahora
-    func arrival(at along: Double) -> Date? {
-        route.map { RoutePlanner.arrival(along: along, length: path.length, travelTime: $0.expectedTravelTime) }
-    }
-
-    private func updateOpenStops() {
-        openStops = route.map { RoutePlanner.open(stops, length: path.length, travelTime: $0.expectedTravelTime) } ?? stops
-    }
-
-    /// Las elegidas que quedan en la ruta actual, en orden de paso
-    var myStops: [RouteStop] { stops.filter { chosen.contains($0.id) } }
-
-    func toggleStop(_ id: String) {
-        if chosen.remove(id) == nil { chosen.insert(id) }
-    }
-
-    /// Paradas por las que pasar al navegar, contando además la indicada
-    func stations(including station: Gasolinera) -> [Gasolinera] {
-        stops.filter { chosen.contains($0.id) || $0.id == station.id }.map(\.station)
-    }
-
-    /// Alcance hacia una gasolinera, contando las paradas elegidas; `nil` sin saber lo que hay en el depósito
-    func reach(to along: Double, liters: Double, consumption: Double) -> FuelReach? {
-        guard let fuelLevel else { return nil }
-        let full = liters / consumption * 100_000
-        return RoutePlanner.reach(before: along, stops: myStops, currentRange: fuelLevel * full, fullRange: full)
-    }
-
-    /// Búsqueda de gasolineras en curso; solo vale la última
-    var stopsTask: Task<Void, Never>?
-    var detourTask: Task<Void, Never>?
-    /// Sigue el viaje en curso; vive con la ruta para no perderse al cambiar de pestaña
-    let tracker = TripTracker()
-}
-
 enum RouteOrder: String, CaseIterable { case cost = "Más baratas", along = "En orden de ruta" }
 
 struct RouteView: View {
@@ -760,43 +701,5 @@ struct RouteView: View {
 
     private func duration(_ seconds: TimeInterval) -> String {
         Duration.seconds(seconds).formatted(.units(allowed: [.hours, .minutes], width: .narrow))
-    }
-}
-
-/// Activa el seguimiento del viaje: la próxima parada y los km que faltan en la pantalla de bloqueo
-struct TripTrackingRow: View {
-    @ObservedObject var tracker: TripTracker
-    let stops: [RouteStop]
-    let start: () -> Void
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            if tracker.isActive {
-                Label(status, systemImage: "location.fill")
-                    .font(.subheadline.weight(.semibold))
-                Button("Dejar de seguir el viaje", role: .destructive) { tracker.stop() }
-                    .font(.subheadline)
-            } else {
-                Button(action: start) {
-                    Label("Seguir el viaje", systemImage: "location.fill")
-                        .font(.subheadline.weight(.semibold))
-                }
-                .disabled(stops.isEmpty)
-                Text("Verás la próxima parada y los km que faltan en la pantalla de bloqueo mientras navegas con tu aplicación. Usa la ubicación en segundo plano.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-            if let message = tracker.message {
-                Text(message).font(.caption).foregroundStyle(.orange)
-            }
-        }
-        .buttonStyle(.borderless)
-    }
-
-    private var status: String {
-        guard let progress = tracker.progress else { return "Buscando tu posición…" }
-        if progress.isOffRoute { return "Fuera de la ruta" }
-        guard let next = progress.next, let meters = progress.metersToNext else { return "Sin más paradas en la ruta" }
-        return "Próxima: \(Format.placeName(next.station.rotulo)), en \(Format.distance(meters))"
     }
 }
