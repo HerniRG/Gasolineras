@@ -167,6 +167,28 @@ struct RoutePath {
                                       longitude: a.longitude + (b.longitude - a.longitude) * t)
     }
 
+    /// Dónde está un punto sobre la ruta: metros recorridos hasta él y distancia a la que queda del trazado.
+    /// Con `previous` no se retrocede más de un kilómetro, para no saltar a un tramo que pasa por el mismo sitio.
+    func project(_ coordinate: CLLocationCoordinate2D, after previous: Double? = nil) -> (along: Double, offset: Double)? {
+        guard points.count > 1 else { return nil }
+        let kx = cos(coordinate.latitude * .pi / 180) * 111_195, ky = 111_195.0
+        var best: (along: Double, offset: Double)?
+        for index in 1..<points.count {
+            if let previous, distances[index] < previous - 1_000 { continue }
+            let ax = (points[index - 1].longitude - coordinate.longitude) * kx
+            let ay = (points[index - 1].latitude - coordinate.latitude) * ky
+            let dx = (points[index].longitude - points[index - 1].longitude) * kx
+            let dy = (points[index].latitude - points[index - 1].latitude) * ky
+            let squared = dx * dx + dy * dy
+            let t = squared > 0 ? max(0, min(1, -(ax * dx + ay * dy) / squared)) : 0
+            let offset = hypot(ax + t * dx, ay + t * dy)
+            if offset < (best?.offset ?? .infinity) {
+                best = (distances[index - 1] + t * (distances[index] - distances[index - 1]), offset)
+            }
+        }
+        return best
+    }
+
     func slice(from start: Double, to end: Double) -> [CLLocationCoordinate2D] {
         guard let a = coordinate(at: start), let b = coordinate(at: end) else { return [] }
         return [a] + zip(points, distances).filter { $0.1 > start && $0.1 < end }.map(\.0) + [b]

@@ -389,3 +389,58 @@ final class WidgetSnapshotTests: XCTestCase {
         XCTAssertNil(snapshot.nearbyByFuel)
     }
 }
+
+final class TripProgressTests: XCTestCase {
+    /// Ruta recta hacia el este, de unos 20 km, con un punto cada 5 km
+    private let path = RoutePath((0...4).map { CLLocationCoordinate2D(latitude: 40, longitude: -3.7 + Double($0) * 0.0587) })
+
+    private func stop(_ id: String, km: Double) -> RouteStop {
+        RouteStop(station: station(id), price: 1.5, offset: 0, along: km * 1000)
+    }
+
+    private func point(km: Double, north: Double = 0) -> CLLocationCoordinate2D {
+        CLLocationCoordinate2D(latitude: 40 + north / 111_195, longitude: -3.7 + km * 1000 / (cos(40 * .pi / 180) * 111_195))
+    }
+
+    func testPositionAlongRoute() throws {
+        let position = try XCTUnwrap(path.project(point(km: 8, north: 200)))
+        XCTAssertEqual(position.along, 8_000, accuracy: 150)
+        XCTAssertEqual(position.offset, 200, accuracy: 30)
+    }
+
+    func testNextStopAndRemaining() throws {
+        let stops = [stop("a", km: 5), stop("b", km: 12), stop("c", km: 18)]
+        let progress = try XCTUnwrap(TripProgress.make(location: point(km: 8), path: path, stops: stops))
+        XCTAssertEqual(progress.next?.id, "b")
+        XCTAssertEqual(try XCTUnwrap(progress.metersToNext), 4_000, accuracy: 200)
+        XCTAssertEqual(progress.stopsAfter, 1)
+        XCTAssertEqual(progress.remaining, path.length - 8_000, accuracy: 200)
+        XCTAssertFalse(progress.isOffRoute)
+    }
+
+    func testJustPassedStopStillCountsBriefly() throws {
+        let stops = [stop("a", km: 5), stop("b", km: 12)]
+        XCTAssertEqual(TripProgress.make(location: point(km: 5.2), path: path, stops: stops)?.next?.id, "a")
+        XCTAssertEqual(TripProgress.make(location: point(km: 5.6), path: path, stops: stops)?.next?.id, "b")
+    }
+
+    func testNoStopsLeftAndArrival() throws {
+        let progress = try XCTUnwrap(TripProgress.make(location: point(km: 19.9), path: path, stops: [stop("a", km: 5)]))
+        XCTAssertNil(progress.next)
+        XCTAssertTrue(progress.hasArrived)
+    }
+
+    func testOffRouteIsDetected() throws {
+        let progress = try XCTUnwrap(TripProgress.make(location: point(km: 8, north: 3_000), path: path, stops: []))
+        XCTAssertTrue(progress.isOffRoute)
+        XCTAssertFalse(progress.hasArrived)
+    }
+
+    func testDoesNotJumpBackwards() throws {
+        // Una ruta que vuelve sobre sus pasos: con la posición anterior se queda en el tramo de vuelta
+        let there = [point(km: 0), point(km: 10)]
+        let loop = RoutePath(there + [point(km: 10, north: 100), point(km: 0, north: 100)])
+        let late = try XCTUnwrap(loop.project(point(km: 5, north: 60), after: 12_000))
+        XCTAssertGreaterThan(late.along, 10_000)
+    }
+}
