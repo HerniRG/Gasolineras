@@ -444,3 +444,52 @@ final class TripProgressTests: XCTestCase {
         XCTAssertGreaterThan(late.along, 10_000)
     }
 }
+
+final class DetourTests: XCTestCase {
+    func testRoundTripDoublesOneWayTime() {
+        let detour = RoadDetour(meters: 2_000, seconds: 240)
+        XCTAssertEqual(detour.roundTripSeconds, 480)
+        XCTAssertFalse(detour.isNegligible)
+        XCTAssertTrue(RoadDetour(meters: 40, seconds: 20).isNegligible)
+    }
+
+    func testDurationFormat() {
+        XCTAssertEqual(Format.duration(20), "1 min")
+        XCTAssertEqual(Format.duration(480), "8 min")
+        XCTAssertEqual(Format.duration(3_900), "1 h 05 min")
+        XCTAssertEqual(Format.duration(7_200), "2 h 00 min")
+    }
+}
+
+final class SiriAnswerTests: XCTestCase {
+    private func found(open: Bool?) -> SiriLookup.Found {
+        SiriLookup.Found(station: station("1", price: 1.299, town: "Madrid", distance: 4_900),
+                         fuel: .gasolina95, price: 1.299, isOpen: open)
+    }
+
+    func testCheapestAnswerMentionsPriceDistanceAndState() {
+        let open = SiriAnswer.cheapest(found(open: true))
+        XCTAssertTrue(open.contains("1,299 €"))
+        XCTAssertTrue(open.contains("4,9 km"))
+        XCTAssertTrue(open.contains("abierta ahora"))
+        XCTAssertTrue(SiriAnswer.cheapest(found(open: false)).contains("cerrada"))
+        XCTAssertFalse(SiriAnswer.cheapest(found(open: nil)).contains("abierta"))
+    }
+
+    func testFavoritesAnswer() {
+        let list = [WidgetSnapshot.Station(id: "a", name: "REPSOL", town: "Madrid", price: 1.35, distance: nil, municipalityID: nil),
+                    WidgetSnapshot.Station(id: "b", name: "BP", town: "Getafe", price: 1.38, distance: nil, municipalityID: nil)]
+        let text = SiriAnswer.favorites(list, fuel: "Gasolina 95")
+        XCTAssertTrue(text.contains("Repsol"))
+        XCTAssertTrue(text.contains("1,350 €"))
+        XCTAssertTrue(text.contains("Después"))
+        XCTAssertTrue(SiriAnswer.favorites([], fuel: "Gasolina 95").contains("Aún no tienes favoritas"))
+    }
+
+    func testDirectionsLinkUsesChosenApp() {
+        let point = CLLocationCoordinate2D(latitude: 40.4, longitude: -3.7)
+        XCTAssertEqual(NavigationApp.waze.directionsURL(to: point)?.scheme, "waze")
+        XCTAssertEqual(NavigationApp.googleMaps.directionsURL(to: point)?.scheme, "comgooglemaps")
+        XCTAssertEqual(NavigationApp.appleMaps.directionsURL(to: point)?.host, "maps.apple.com")
+    }
+}

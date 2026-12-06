@@ -175,6 +175,20 @@ struct GasolineraDetailView: View {
 
 /// Acciones de la ficha cuando se abre desde una ruta
 private struct TripStopRows: View {
+    @ViewBuilder
+    private func detourLine(_ stop: RouteStop) -> some View {
+        if let detour = model.detours[stop.id] {
+            if detour.isNegligible {
+                Label("Está en la ruta, sin desvío", systemImage: "clock")
+                    .font(.subheadline).foregroundStyle(.secondary)
+            } else {
+                Label("A \(Format.distance(detour.meters)) de la ruta: unos \(Format.duration(detour.roundTripSeconds)) entre ir y volver",
+                      systemImage: "clock")
+                    .font(.subheadline).foregroundStyle(.secondary)
+            }
+        }
+    }
+
     @ObservedObject var model: RouteModel
     let station: Gasolinera
     @AppStorage(SettingsKey.avoidTolls) private var avoidTolls = false
@@ -191,7 +205,14 @@ private struct TripStopRows: View {
                     .foregroundStyle(.secondary)
             }
         }
+        if let stop = model.stops.first(where: { $0.id == station.id }) {
+            detourLine(stop)
+        }
         StopToggleButton(model: model, station: station)
+            // Si aún no se conocía el desvío real, se calcula al abrir la ficha
+            .task {
+                if let stop = model.stops.first(where: { $0.id == station.id }) { await model.ensureDetour(stop) }
+            }
         if let destination = model.destination {
             StopNavigationButton(stations: model.stations(including: station), origin: model.origin?.coordinate,
                                  destination: destination.coordinate, avoidTolls: avoidTolls)
@@ -218,6 +239,15 @@ enum NavigationApp: String, CaseIterable, Identifiable {
         allCases.filter { app in
             guard let scheme = app.scheme, let url = URL(string: scheme) else { return true }
             return UIApplication.shared.canOpenURL(url)
+        }
+    }
+
+    /// Enlace para ir en coche a un punto con esta aplicación
+    func directionsURL(to c: CLLocationCoordinate2D) -> URL? {
+        switch self {
+        case .appleMaps: return URL(string: "https://maps.apple.com/?daddr=\(c.latitude),\(c.longitude)&dirflg=d")
+        case .googleMaps: return URL(string: "comgooglemaps://?daddr=\(c.latitude),\(c.longitude)&directionsmode=driving")
+        case .waze: return URL(string: "waze://?ll=\(c.latitude),\(c.longitude)&navigate=yes")
         }
     }
 

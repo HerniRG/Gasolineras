@@ -382,19 +382,37 @@ struct RouteView: View {
                 Text("Parada \(number)").font(.caption.bold()).foregroundStyle(.secondary)
             }
             NavigationLink(destination: detail(stop)) { row(stop) }
-            if let average = averagePrice {
-                let saving = RoutePlanner.saving(stop, average: average, liters: viewModel.fuelTankLiters,
-                                                 consumption: viewModel.consumption, roadMeters: model.detours[stop.id])
-                if saving >= 1 {
-                    Label("Ahorras unos \(Int(saving.rounded())) € frente a la media de la ruta", systemImage: "eurosign.circle.fill")
-                        .font(.subheadline)
-                        .foregroundStyle(Color.accentColor)
-                }
-            }
+            savingNote(stop)
             StopToggleButton(model: model, station: stop.station)
             navigationButton(stop)
         }
         .padding(.vertical, 4)
+    }
+
+    /// Lo que se ahorra frente a la media de la ruta y lo que cuesta en tiempo desviarse
+    @ViewBuilder
+    private func savingNote(_ stop: RouteStop) -> some View {
+        let detour = model.detours[stop.id]
+        let saving = averagePrice.map {
+            RoutePlanner.saving(stop, average: $0, liters: viewModel.fuelTankLiters,
+                                consumption: viewModel.consumption, roadMeters: detour?.meters)
+        }
+        if let saving, saving >= 1 {
+            Label("Ahorras unos \(Int(saving.rounded())) € frente a la media de la ruta", systemImage: "eurosign.circle.fill")
+                .font(.subheadline)
+                .foregroundStyle(Color.accentColor)
+        }
+        if let detour, !detour.isNegligible {
+            Label("Te desvía unos \(Format.duration(detour.roundTripSeconds)) entre ir y volver", systemImage: "clock")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+            // Un ahorro pequeño no justifica perder varios minutos
+            if (saving ?? 0) < 1, detour.roundTripSeconds >= 5 * 60 {
+                Text("Casi no compensa desviarse.")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.orange)
+            }
+        }
     }
 
     private func detail(_ stop: RouteStop) -> some View {
@@ -495,7 +513,7 @@ struct RouteView: View {
 
     private func cost(_ stop: RouteStop) -> Double {
         RefuelCost.total(price: stop.price, liters: viewModel.fuelTankLiters, distanceMeters: stop.offset,
-                         consumption: viewModel.consumption, roadMeters: model.detours[stop.id])
+                         consumption: viewModel.consumption, roadMeters: model.detours[stop.id]?.meters)
     }
 
     private func row(_ stop: RouteStop) -> some View {
@@ -503,7 +521,7 @@ struct RouteView: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text(stop.station.rotulo).font(.headline).lineLimit(1)
                 Text(stop.station.localidadLegible).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
-                Text("Km \(Int(stop.along / 1000)) · a \(Format.distance(model.detours[stop.id] ?? stop.offset)) de la ruta")
+                Text(routeNote(stop))
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 reachWarning(stop)
@@ -521,6 +539,13 @@ struct RouteView: View {
             }
         }
         .accessibilityElement(children: .combine)
+    }
+
+    private func routeNote(_ stop: RouteStop) -> String {
+        let km = "Km \(Int(stop.along / 1000))"
+        guard let detour = model.detours[stop.id] else { return "\(km) · a \(Format.distance(stop.offset)) de la ruta" }
+        if detour.isNegligible { return "\(km) · en la ruta" }
+        return "\(km) · a \(Format.distance(detour.meters)) de la ruta · desvío \(Format.duration(detour.roundTripSeconds))"
     }
 
     /// Se comprueba a la hora a la que se llegará, no a la de ahora
@@ -674,7 +699,7 @@ struct RouteView: View {
         return wanted.filter { seen.insert($0.id).inserted }
     }
 
-    /// Pide al navegador de Apple la distancia real hasta las candidatas; dos pasadas por si cambia el orden
+    /// Pide al navegador de Apple el desvío real hasta las candidatas; dos pasadas por si cambia el orden
     private func refineDetours() {
         model.detourTask?.cancel()
         model.detourTask = Task {
@@ -682,21 +707,11 @@ struct RouteView: View {
                 let missing = detourCandidates().filter { model.detours[$0.id] == nil }
                 if missing.isEmpty { return }
                 for stop in missing {
-                    guard !Task.isCancelled, let from = model.path.coordinate(at: stop.along) else { return }
-                    if let meters = await roadDistance(from: from, to: stop.station.coordinate), !Task.isCancelled {
-                        model.detours[stop.id] = meters
-                    }
+                    if Task.isCancelled { return }
+                    await model.ensureDetour(stop)
                 }
             }
         }
-    }
-
-    private func roadDistance(from: CLLocationCoordinate2D, to: CLLocationCoordinate2D) async -> Double? {
-        let request = MKDirections.Request()
-        request.source = MKMapItem(placemark: MKPlacemark(coordinate: from))
-        request.destination = MKMapItem(placemark: MKPlacemark(coordinate: to))
-        request.transportType = .automobile
-        return try? await MKDirections(request: request).calculate().routes.first?.distance
     }
 
     private func duration(_ seconds: TimeInterval) -> String {

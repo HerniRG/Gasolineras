@@ -16,6 +16,13 @@ enum Format {
         return (meters / 1000).formatted(.number.precision(.fractionLength(1)).locale(locale)) + " km"
     }
 
+    /// "8 min" o "1 h 05 min"
+    static func duration(_ seconds: TimeInterval) -> String {
+        let minutes = max(1, Int((seconds / 60).rounded()))
+        guard minutes >= 60 else { return "\(minutes) min" }
+        return "\(minutes / 60) h \(String(format: "%02d", minutes % 60)) min"
+    }
+
     static func difference(_ value: Double) -> String {
         if abs(value) < 0.0005 { return "En la media" }
         let amount = abs(value).formatted(.number.precision(.fractionLength(3)).locale(locale))
