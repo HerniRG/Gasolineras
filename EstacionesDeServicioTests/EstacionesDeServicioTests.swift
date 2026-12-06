@@ -369,3 +369,23 @@ final class PlaceNameTests: XCTestCase {
         XCTAssertEqual(station("1", town: "MADRID").ubicacionCompleta, "Calle 1, Madrid")
     }
 }
+
+final class WidgetSnapshotTests: XCTestCase {
+    func testEachWidgetGetsItsOwnFuel() {
+        var snapshot = WidgetSnapshot.sample
+        let diesel = WidgetSnapshot.Station(id: "d", name: "DIESEL", town: "Madrid", price: 1.3, distance: 500, municipalityID: nil)
+        snapshot.nearbyByFuel = [FuelType.gasoleoA.rawValue: [diesel]]
+        XCTAssertEqual(snapshot.nearby(for: nil).first?.id, "1")
+        XCTAssertEqual(snapshot.nearby(for: FuelType.gasolina95.rawValue).first?.id, "1")
+        XCTAssertEqual(snapshot.nearby(for: FuelType.gasoleoA.rawValue).first?.id, "d")
+        XCTAssertTrue(snapshot.nearby(for: FuelType.glp.rawValue).isEmpty)
+    }
+
+    func testSnapshotSavedByOlderVersionStillLoads() throws {
+        let old = """
+        {"fuel":"Gasolina 95","radius":5,"updated":0,"nearby":[],"favorites":[]}
+        """
+        let snapshot = try JSONDecoder().decode(WidgetSnapshot.self, from: Data(old.utf8))
+        XCTAssertNil(snapshot.nearbyByFuel)
+    }
+}

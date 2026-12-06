@@ -342,19 +342,23 @@ final class GasolinerasViewModel: NSObject, ObservableObject, @preconcurrency CL
         guard let lastUpdated else { return }
         let fuel = selectedFuelType
         let previous = WidgetSnapshot.load()
-        // Explorar otro sitio no debe cambiar el "cerca de ti" del widget
-        let nearby: [WidgetSnapshot.Station]
-        if place == nil, userLocation != nil {
-            nearby = cheapestNearUser(fuel)
-        } else {
-            nearby = previous?.fuel == fuel.rawValue ? previous?.nearby ?? [] : []
+        let tracking = place == nil && userLocation != nil
+        var nearbyByFuel: [String: [WidgetSnapshot.Station]] = [:]
+        var favoritesByFuel: [String: [WidgetSnapshot.Station]] = [:]
+        for candidate in availableFuels {
+            // Explorar otro sitio no debe cambiar el "cerca de ti" del widget
+            let nearby = tracking ? cheapestNearUser(candidate) : previous?.nearbyByFuel?[candidate.rawValue] ?? []
+            if !nearby.isEmpty { nearbyByFuel[candidate.rawValue] = nearby }
+            let favorites = favoriteStations.compactMap { station in
+                station.price(for: candidate).map { WidgetSnapshot.Station(station, price: $0) }
+            }
+            .sorted { $0.price < $1.price }
+            if !favorites.isEmpty { favoritesByFuel[candidate.rawValue] = Array(favorites.prefix(5)) }
         }
-        let favorites = favoriteStations.compactMap { station in
-            station.price(for: fuel).map { WidgetSnapshot.Station(station, price: $0) }
-        }
-        .sorted { $0.price < $1.price }
         let snapshot = WidgetSnapshot(fuel: fuel.rawValue, radius: radius, updated: lastUpdated,
-                                      nearby: nearby, favorites: Array(favorites.prefix(5)))
+                                      nearby: nearbyByFuel[fuel.rawValue] ?? [],
+                                      favorites: favoritesByFuel[fuel.rawValue] ?? [],
+                                      nearbyByFuel: nearbyByFuel, favoritesByFuel: favoritesByFuel)
         guard !snapshot.hasSameContent(as: previous) else { return }
         snapshot.save()
         WidgetCenter.shared.reloadAllTimelines()

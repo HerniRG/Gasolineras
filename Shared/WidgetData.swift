@@ -17,6 +17,20 @@ struct WidgetSnapshot: Codable, Equatable {
     /// Las más baratas cerca del usuario
     var nearby: [Station]
     var favorites: [Station]
+    /// Lo mismo para cada combustible, para que cada widget pueda mostrar el suyo
+    var nearbyByFuel: [String: [Station]]?
+    var favoritesByFuel: [String: [Station]]?
+
+    /// Las de un combustible; sin indicarlo o con el de la app, las de siempre
+    func nearby(for fuel: String?) -> [Station] {
+        guard let fuel, fuel != self.fuel else { return nearby }
+        return nearbyByFuel?[fuel] ?? []
+    }
+
+    func favorites(for fuel: String?) -> [Station] {
+        guard let fuel, fuel != self.fuel else { return favorites }
+        return favoritesByFuel?[fuel] ?? []
+    }
 
     static let appGroup = "group.herni.rg.EstacionesDeServicio"
     private static let key = "widgetSnapshot"

@@ -1,51 +1,64 @@
 import WidgetKit
 import SwiftUI
+import AppIntents
 
 struct StationsEntry: TimelineEntry {
     let date: Date
     let snapshot: WidgetSnapshot?
+    /// Combustible que muestra este widget: el elegido o, sin elegir, el de la app
+    let fuel: String?
 }
 
-struct StationsProvider: TimelineProvider {
+struct StationsProvider: AppIntentTimelineProvider {
     func placeholder(in context: Context) -> StationsEntry {
-        StationsEntry(date: Date(), snapshot: .sample)
+        StationsEntry(date: Date(), snapshot: .sample, fuel: WidgetSnapshot.sample.fuel)
     }
 
-    func getSnapshot(in context: Context, completion: @escaping (StationsEntry) -> Void) {
-        completion(StationsEntry(date: Date(), snapshot: WidgetSnapshot.load() ?? (context.isPreview ? .sample : nil)))
+    func snapshot(for configuration: FuelWidgetIntent, in context: Context) async -> StationsEntry {
+        entry(WidgetSnapshot.load() ?? (context.isPreview ? .sample : nil), configuration)
     }
 
-    func getTimeline(in context: Context, completion: @escaping (Timeline<StationsEntry>) -> Void) {
-        Task {
-            var snapshot = WidgetSnapshot.load()
-            if let current = snapshot, Date().timeIntervalSince(current.updated) > 60 * 60 {
-                snapshot = await refreshed(current)
-                snapshot?.save()
-            }
-            let next = Date(timeIntervalSinceNow: 3 * 60 * 60)
-            completion(Timeline(entries: [StationsEntry(date: Date(), snapshot: snapshot)], policy: .after(next)))
+    func timeline(for configuration: FuelWidgetIntent, in context: Context) async -> Timeline<StationsEntry> {
+        var snapshot = WidgetSnapshot.load()
+        if let current = snapshot, Date().timeIntervalSince(current.updated) > 60 * 60 {
+            snapshot = await refreshed(current)
+            snapshot?.save()
         }
+        let next = Date(timeIntervalSinceNow: 3 * 60 * 60)
+        return Timeline(entries: [entry(snapshot, configuration)], policy: .after(next))
+    }
+
+    private func entry(_ snapshot: WidgetSnapshot?, _ configuration: FuelWidgetIntent) -> StationsEntry {
+        StationsEntry(date: Date(), snapshot: snapshot, fuel: configuration.fuel?.rawValue ?? snapshot?.fuel)
     }
 
     /// Actualiza los precios de las gasolineras mostradas sin abrir la app
     private func refreshed(_ snapshot: WidgetSnapshot) async -> WidgetSnapshot {
-        guard let fuel = FuelType(rawValue: snapshot.fuel) else { return snapshot }
-        let shown = snapshot.nearby + snapshot.favorites
-        var prices: [String: Double] = [:]
+        var lists: [String: [WidgetSnapshot.Station]] = [snapshot.fuel: snapshot.nearby + snapshot.favorites]
+        for (fuel, stations) in (snapshot.nearbyByFuel ?? [:]) { lists[fuel, default: []] += stations }
+        for (fuel, stations) in (snapshot.favoritesByFuel ?? [:]) { lists[fuel, default: []] += stations }
+        var fetched: [String: Gasolinera] = [:]
         var complete = true
-        for municipality in Set(shown.compactMap(\.municipalityID)) {
+        for municipality in Set(lists.values.flatMap { $0 }.compactMap(\.municipalityID)) {
             guard let stations = try? await APIService.shared.fetchGasolineras(municipality: municipality) else {
                 complete = false
                 continue
             }
-            for station in stations { prices[station.id] = station.price(for: fuel) }
+            for station in stations { fetched[station.id] = station }
         }
-        func update(_ list: [WidgetSnapshot.Station]) -> [WidgetSnapshot.Station] {
-            list.map { var station = $0; station.price = prices[station.id] ?? station.price; return station }
+        func update(_ list: [WidgetSnapshot.Station], fuel: String) -> [WidgetSnapshot.Station] {
+            guard let type = FuelType(rawValue: fuel) else { return list }
+            return list.map {
+                var station = $0
+                station.price = fetched[$0.id]?.price(for: type) ?? $0.price
+                return station
+            }
         }
         var result = snapshot
-        result.nearby = update(snapshot.nearby).sorted { $0.price < $1.price }
-        result.favorites = update(snapshot.favorites)
+        result.nearby = update(snapshot.nearby, fuel: snapshot.fuel).sorted { $0.price < $1.price }
+        result.favorites = update(snapshot.favorites, fuel: snapshot.fuel)
+        result.nearbyByFuel = snapshot.nearbyByFuel?.reduce(into: [:]) { $0[$1.key] = update($1.value, fuel: $1.key).sorted { $0.price < $1.price } }
+        result.favoritesByFuel = snapshot.favoritesByFuel?.reduce(into: [:]) { $0[$1.key] = update($1.value, fuel: $1.key) }
         // Si algo falla, se conserva la fecha antigua para no aparentar que está al día
         if complete { result.updated = Date() }
         return result
@@ -58,18 +71,28 @@ struct StationsWidgetView: View {
     let showsFavorites: Bool
 
     private var stations: [WidgetSnapshot.Station] {
-        (showsFavorites ? entry.snapshot?.favorites : entry.snapshot?.nearby) ?? []
+        guard let snapshot = entry.snapshot else { return [] }
+        return showsFavorites ? snapshot.favorites(for: entry.fuel) : snapshot.nearby(for: entry.fuel)
     }
 
     var body: some View {
         Group {
             if let snapshot = entry.snapshot, let first = stations.first {
                 switch family {
+                case .accessoryCircular:
+                    VStack(spacing: 0) {
+                        if let fuel = entry.fuel.flatMap(FuelType.init(rawValue:)) { MDIcon(name: fuel.iconName, size: 12) }
+                        Text(first.price.formatted(.number.precision(.fractionLength(3)).locale(Locale(identifier: "es_ES"))))
+                            .font(.caption.bold().monospacedDigit())
+                            .minimumScaleFactor(0.6)
+                    }
+                case .accessoryInline:
+                    Text("\(first.name) \(Format.price(first.price))")
                 case .accessoryRectangular:
                     VStack(alignment: .leading) {
                         Text(first.name).font(.headline).lineLimit(1)
                         Text(Format.price(first.price)).font(.title3.bold())
-                        Text(snapshot.fuel).font(.caption2)
+                        Text(entry.fuel ?? snapshot.fuel).font(.caption2)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 case .systemMedium:
@@ -105,7 +128,7 @@ struct StationsWidgetView: View {
                     } else {
                         MDIcon(name: "gas-station", size: 24)
                     }
-                    Text(showsFavorites ? "Guarda una favorita en la app" : "Abre la app para ver precios")
+                    Text(emptyText)
                         .font(.caption)
                         .multilineTextAlignment(.center)
                 }
@@ -115,14 +138,22 @@ struct StationsWidgetView: View {
         .containerBackground(.background, for: .widget)
     }
 
+    private var emptyText: String {
+        // Con otro combustible puede que no haya datos hasta que se abra la app
+        if entry.snapshot != nil, let fuel = entry.fuel {
+            return showsFavorites ? "Sin favoritas con \(fuel)" : "Sin precios de \(fuel) cerca. Abre la app."
+        }
+        return showsFavorites ? "Guarda una favorita en la app" : "Abre la app para ver precios"
+    }
+
     private func header(_ snapshot: WidgetSnapshot) -> some View {
         HStack(spacing: 4) {
             if showsFavorites {
                 Image(systemName: "heart.fill").foregroundStyle(.pink)
-            } else if let fuel = FuelType(rawValue: snapshot.fuel) {
+            } else if let fuel = FuelType(rawValue: entry.fuel ?? snapshot.fuel) {
                 MDIcon(name: fuel.iconName, size: 13).foregroundStyle(fuel.color)
             }
-            Text(snapshot.fuel).lineLimit(1)
+            Text(entry.fuel ?? snapshot.fuel).lineLimit(1)
             Spacer(minLength: 0)
             Text(snapshot.updated, format: Calendar.current.isDateInToday(snapshot.updated)
                  ? .dateTime.hour().minute() : .dateTime.day().month())
@@ -134,23 +165,23 @@ struct StationsWidgetView: View {
 
 struct CheapestWidget: Widget {
     var body: some WidgetConfiguration {
-        StaticConfiguration(kind: "CheapestWidget", provider: StationsProvider()) {
+        AppIntentConfiguration(kind: "CheapestWidget", intent: FuelWidgetIntent.self, provider: StationsProvider()) {
             StationsWidgetView(entry: $0, showsFavorites: false)
         }
         .configurationDisplayName("Más barata cerca")
         .description("El mejor precio alrededor de tu última ubicación.")
-        .supportedFamilies([.systemSmall, .systemMedium, .accessoryRectangular])
+        .supportedFamilies([.systemSmall, .systemMedium, .accessoryRectangular, .accessoryCircular, .accessoryInline])
     }
 }
 
 struct FavoritesWidget: Widget {
     var body: some WidgetConfiguration {
-        StaticConfiguration(kind: "FavoritesWidget", provider: StationsProvider()) {
+        AppIntentConfiguration(kind: "FavoritesWidget", intent: FuelWidgetIntent.self, provider: StationsProvider()) {
             StationsWidgetView(entry: $0, showsFavorites: true)
         }
         .configurationDisplayName("Mis favoritas")
         .description("Los precios de tus gasolineras guardadas.")
-        .supportedFamilies([.systemSmall, .systemMedium, .accessoryRectangular])
+        .supportedFamilies([.systemSmall, .systemMedium, .accessoryRectangular, .accessoryCircular, .accessoryInline])
     }
 }
 

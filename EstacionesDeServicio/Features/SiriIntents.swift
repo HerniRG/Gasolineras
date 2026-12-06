@@ -1,17 +1,6 @@
 import AppIntents
 import CoreLocation
 
-extension FuelType: AppEnum {
-    static var typeDisplayRepresentation: TypeDisplayRepresentation { "Combustible" }
-
-    static var caseDisplayRepresentations: [FuelType: DisplayRepresentation] {
-        [.gasolina95: "Gasolina 95", .gasolina95Premium: "Gasolina 95 Premium", .gasolina98: "Gasolina 98",
-         .gasoleoA: "Gasóleo A", .gasoleoPremium: "Gasóleo Premium", .dieselRenovable: "Diésel Renovable",
-         .gasoleoB: "Gasóleo B", .glp: "GLP", .gnc: "GNC", .gnl: "GNL", .hidrogeno: "Hidrógeno",
-         .bioetanol: "Bioetanol", .biodiesel: "Biodiesel", .esterMetilico: "Éster Metílico", .adblue: "AdBlue"]
-    }
-}
-
 struct CheapestStationIntent: AppIntent {
     static var title: LocalizedStringResource = "Gasolinera más barata cerca"
     static var description = IntentDescription("Dice cuál es la gasolinera más barata cerca de tu última ubicación.")
