@@ -4,8 +4,8 @@ import MapKit
 import CoreLocation
 
 private func station(_ id: String, lat: Double = 40.4, lon: Double = -3.7, price: Double? = 1.5,
-                     glp: Double? = nil, town: String = "Málaga", distance: Double? = nil) -> Gasolinera {
-    Gasolinera(id: id, rotulo: "REPSOL", direccion: "Calle 1", localidad: town, provincia: town, horario: "L-D: 24H",
+                     glp: Double? = nil, town: String = "Málaga", distance: Double? = nil, schedule: String = "L-D: 24H") -> Gasolinera {
+    Gasolinera(id: id, rotulo: "REPSOL", direccion: "Calle 1", localidad: town, provincia: town, horario: schedule,
                precioGasolina95: price, precioGasolina98: nil, precioGasoleoA: nil, precioGasoleoPremium: nil,
                precioGLP: glp, precioGNC: nil, precioGNL: nil, precioHidrogeno: nil, precioBioetanol: nil,
                precioBiodiesel: nil, precioEsterMetilico: nil, longitud: lon, latitud: lat, distancia: distance)
@@ -114,6 +114,12 @@ final class SearchAndCostTests: XCTestCase {
         XCTAssertEqual(cost, 1.5 * 52.6, accuracy: 0.001)
     }
 
+    func testRealRoadDetourReplacesEstimate() {
+        // Con 4 km reales por trayecto, 8 km de ida y vuelta: 0,8 L a 10 L/100 km
+        let cost = RefuelCost.total(price: 1.5, liters: 50, distanceMeters: 10_000, consumption: 10, roadMeters: 4_000)
+        XCTAssertEqual(cost, 1.5 * 50.8, accuracy: 0.001)
+    }
+
     func testNearestProvinces() {
         let madrid = CLLocationCoordinate2D(latitude: 40.4168, longitude: -3.7038)
         XCTAssertEqual(ProvinceIndex.nearest(to: madrid).first, "28")
@@ -158,6 +164,27 @@ final class RouteMatcherTests: XCTestCase {
 final class RoutePlannerTests: XCTestCase {
     private func stop(_ id: String, km: Double, price: Double) -> RouteStop {
         RouteStop(station: station(id, price: price), price: price, offset: 100, along: km * 1000)
+    }
+
+    func testArrivalIsProportionalToDistance() {
+        let departure = Date(timeIntervalSince1970: 0)
+        let half = RoutePlanner.arrival(along: 100_000, length: 200_000, travelTime: 7_200, departure: departure)
+        XCTAssertEqual(half.timeIntervalSince(departure), 3_600, accuracy: 0.1)
+        let past = RoutePlanner.arrival(along: 300_000, length: 200_000, travelTime: 7_200, departure: departure)
+        XCTAssertEqual(past.timeIntervalSince(departure), 7_200, accuracy: 0.1)
+    }
+
+    func testClosedOnArrivalIsNotRecommended() {
+        // Madrid, lunes 8 de enero de 2024 a las 10:00 (hora local): la que cierra a las 12 está cerrada a las 14
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "Europe/Madrid")!
+        let departure = calendar.date(from: DateComponents(year: 2024, month: 1, day: 8, hour: 10))!
+        let early = RouteStop(station: station("temprano", price: 1.4, schedule: "L-D: 06:00-12:00"), price: 1.4, offset: 0, along: 200_000)
+        let always = RouteStop(station: station("siempre", price: 1.5), price: 1.5, offset: 0, along: 200_000)
+        let kept = RoutePlanner.open([early, always], length: 200_000, travelTime: 4 * 3_600, departure: departure)
+        XCTAssertEqual(kept.map(\.id), ["siempre"])
+        let soon = RoutePlanner.open([early, always], length: 200_000, travelTime: 3_600, departure: departure)
+        XCTAssertEqual(soon.map(\.id), ["temprano", "siempre"])
     }
 
     func testStretchCountAdaptsToTripLength() {

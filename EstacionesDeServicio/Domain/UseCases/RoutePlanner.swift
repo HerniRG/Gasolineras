@@ -116,9 +116,24 @@ enum RoutePlanner {
         return nil
     }
 
+    /// Hora a la que se pasa por un punto de la ruta, suponiendo un ritmo constante
+    static func arrival(along: Double, length: Double, travelTime: TimeInterval, departure: Date = Date()) -> Date {
+        guard length > 0 else { return departure }
+        return departure.addingTimeInterval(travelTime * min(max(along / length, 0), 1))
+    }
+
+    /// Las gasolineras que no se sabe que estén cerradas al llegar; son las que se recomiendan
+    static func open(_ stops: [RouteStop], length: Double, travelTime: TimeInterval, departure: Date = Date()) -> [RouteStop] {
+        stops.filter {
+            $0.station.isOpen(at: arrival(along: $0.along, length: length, travelTime: travelTime, departure: departure)) != false
+        }
+    }
+
     /// Ahorro frente al precio medio de la ruta, descontando el desvío
-    static func saving(_ stop: RouteStop, average: Double, liters: Double, consumption: Double) -> Double {
-        let detour = RefuelCost.total(price: stop.price, liters: 0, distanceMeters: stop.offset, consumption: consumption)
+    static func saving(_ stop: RouteStop, average: Double, liters: Double, consumption: Double,
+                       roadMeters: Double? = nil) -> Double {
+        let detour = RefuelCost.total(price: stop.price, liters: 0, distanceMeters: stop.offset,
+                                      consumption: consumption, roadMeters: roadMeters)
         return (average - stop.price) * liters - detour
     }
 }

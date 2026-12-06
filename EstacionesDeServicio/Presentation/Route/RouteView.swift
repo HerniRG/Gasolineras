@@ -11,8 +11,12 @@ final class RouteModel: ObservableObject {
     /// La ruta más rápida y, si lleva peajes, la alternativa que los evita
     @Published var fastest: MKRoute?
     @Published var tollFree: MKRoute?
-    @Published var stops: [RouteStop] = []
+    @Published var stops: [RouteStop] = [] { didSet { updateOpenStops() } }
     @Published var path = RoutePath([])
+    /// Desvío real por carretera (un sentido, en metros) de las candidatas, calculado con el navegador de Apple
+    @Published var detours: [String: Double] = [:]
+    /// Las que no se sabe que estén cerradas a la hora de llegada: son las que se recomiendan
+    private(set) var openStops: [RouteStop] = []
     /// Parte del depósito disponible al salir; `nil` si no se indica
     @Published var fuelLevel: Double?
     @Published var selectedStretch: Int?
@@ -20,6 +24,15 @@ final class RouteModel: ObservableObject {
     @Published var message: String?
     /// Gasolineras que el usuario ha elegido como paradas
     @Published var chosen: Set<String> = []
+
+    /// Hora estimada de paso por un punto de la ruta, saliendo ahora
+    func arrival(at along: Double) -> Date? {
+        route.map { RoutePlanner.arrival(along: along, length: path.length, travelTime: $0.expectedTravelTime) }
+    }
+
+    private func updateOpenStops() {
+        openStops = route.map { RoutePlanner.open(stops, length: path.length, travelTime: $0.expectedTravelTime) } ?? stops
+    }
 
     /// Las elegidas que quedan en la ruta actual, en orden de paso
     var myStops: [RouteStop] { stops.filter { chosen.contains($0.id) } }
@@ -42,6 +55,7 @@ final class RouteModel: ObservableObject {
 
     /// Búsqueda de gasolineras en curso; solo vale la última
     var stopsTask: Task<Void, Never>?
+    var detourTask: Task<Void, Never>?
 }
 
 enum RouteOrder: String, CaseIterable { case cost = "Más baratas", along = "En orden de ruta" }
@@ -224,6 +238,7 @@ struct RouteView: View {
         guard let fastest = model.fastest else { return }
         model.route = avoidTolls ? model.tollFree ?? fastest : fastest
         model.selectedStretch = nil
+        model.detours = [:]
         findStops()
     }
 
@@ -234,7 +249,7 @@ struct RouteView: View {
     }
 
     private var currentStretches: [RouteStretch] {
-        RoutePlanner.stretches(length: model.path.length, stops: model.stops, cost: cost)
+        RoutePlanner.stretches(length: model.path.length, stops: model.openStops, cost: cost)
     }
 
     @ViewBuilder
@@ -413,7 +428,7 @@ struct RouteView: View {
             NavigationLink(destination: detail(stop)) { row(stop) }
             if let average = averagePrice {
                 let saving = RoutePlanner.saving(stop, average: average, liters: viewModel.fuelTankLiters,
-                                                 consumption: viewModel.consumption)
+                                                 consumption: viewModel.consumption, roadMeters: model.detours[stop.id])
                 if saving >= 1 {
                     Label("Ahorras unos \(Int(saving.rounded())) € frente a la media de la ruta", systemImage: "eurosign.circle.fill")
                         .font(.subheadline)
@@ -510,7 +525,7 @@ struct RouteView: View {
 
     private var fuelPlan: FuelPlan? {
         currentRange.map {
-            RoutePlanner.plan(length: model.path.length, stops: model.stops, currentRange: $0, fullRange: fullRange, cost: cost)
+            RoutePlanner.plan(length: model.path.length, stops: model.openStops, currentRange: $0, fullRange: fullRange, cost: cost)
         }
     }
 
@@ -519,12 +534,12 @@ struct RouteView: View {
     }
 
     private var cheapest: [RouteStop] {
-        model.stops.sorted { cost($0) < cost($1) }
+        model.openStops.sorted { cost($0) < cost($1) }
     }
 
     private func cost(_ stop: RouteStop) -> Double {
-        RefuelCost.total(price: stop.price, liters: viewModel.fuelTankLiters,
-                         distanceMeters: stop.offset, consumption: viewModel.consumption)
+        RefuelCost.total(price: stop.price, liters: viewModel.fuelTankLiters, distanceMeters: stop.offset,
+                         consumption: viewModel.consumption, roadMeters: model.detours[stop.id])
     }
 
     private func row(_ stop: RouteStop) -> some View {
@@ -532,7 +547,7 @@ struct RouteView: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text(stop.station.rotulo).font(.headline).lineLimit(1)
                 Text(stop.station.localidadLegible).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
-                Text("Km \(Int(stop.along / 1000)) · a \(Format.distance(stop.offset)) de la ruta")
+                Text("Km \(Int(stop.along / 1000)) · a \(Format.distance(model.detours[stop.id] ?? stop.offset)) de la ruta")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 reachWarning(stop)
@@ -541,9 +556,7 @@ struct RouteView: View {
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(Color.accentColor)
                 }
-                if stop.station.isOpen() == false {
-                    Text("Cerrada ahora").font(.caption).foregroundStyle(.red)
-                }
+                closedWarning(stop)
             }
             Spacer()
             VStack(alignment: .trailing, spacing: 3) {
@@ -552,6 +565,19 @@ struct RouteView: View {
             }
         }
         .accessibilityElement(children: .combine)
+    }
+
+    /// Se comprueba a la hora a la que se llegará, no a la de ahora
+    @ViewBuilder
+    private func closedWarning(_ stop: RouteStop) -> some View {
+        if let arrival = model.arrival(at: stop.along) {
+            if stop.station.isOpen(at: arrival) == false {
+                Text("Cerrada cuando llegues (sobre las \(arrival.formatted(date: .omitted, time: .shortened)))")
+                    .font(.caption).foregroundStyle(.red)
+            }
+        } else if stop.station.isOpen() == false {
+            Text("Cerrada ahora").font(.caption).foregroundStyle(.red)
+        }
     }
 
     @ViewBuilder
@@ -612,6 +638,8 @@ struct RouteView: View {
     private func clear() {
         task?.cancel()
         model.stopsTask?.cancel()
+        model.detourTask?.cancel()
+        model.detours = [:]
         model.route = nil
         model.fastest = nil
         model.tollFree = nil
@@ -673,8 +701,45 @@ struct RouteView: View {
             let stops = await Task.detached(priority: .userInitiated) {
                 RouteMatcher.stops(along: path, stations: stations, fuel: fuel, maxOffset: offset)
             }.value
-            if !Task.isCancelled { model.stops = stops }
+            if !Task.isCancelled {
+                model.stops = stops
+                refineDetours()
+            }
         }
+    }
+
+    /// Las que pueden acabar siendo la recomendación: se les calcula el desvío real
+    private func detourCandidates() -> [RouteStop] {
+        var wanted = Array(cheapest.prefix(5))
+        wanted += currentStretches.compactMap(\.best)
+        wanted += fuelPlan?.stops ?? []
+        var seen = Set<String>()
+        return wanted.filter { seen.insert($0.id).inserted }
+    }
+
+    /// Pide al navegador de Apple la distancia real hasta las candidatas; dos pasadas por si cambia el orden
+    private func refineDetours() {
+        model.detourTask?.cancel()
+        model.detourTask = Task {
+            for _ in 0..<2 {
+                let missing = detourCandidates().filter { model.detours[$0.id] == nil }
+                if missing.isEmpty { return }
+                for stop in missing {
+                    guard !Task.isCancelled, let from = model.path.coordinate(at: stop.along) else { return }
+                    if let meters = await roadDistance(from: from, to: stop.station.coordinate), !Task.isCancelled {
+                        model.detours[stop.id] = meters
+                    }
+                }
+            }
+        }
+    }
+
+    private func roadDistance(from: CLLocationCoordinate2D, to: CLLocationCoordinate2D) async -> Double? {
+        let request = MKDirections.Request()
+        request.source = MKMapItem(placemark: MKPlacemark(coordinate: from))
+        request.destination = MKMapItem(placemark: MKPlacemark(coordinate: to))
+        request.transportType = .automobile
+        return try? await MKDirections(request: request).calculate().routes.first?.distance
     }
 
     private func duration(_ seconds: TimeInterval) -> String {
