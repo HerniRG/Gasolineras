@@ -13,6 +13,10 @@ struct RouteStop: Identifiable, Sendable {
 
 /// Localiza las gasolineras que quedan cerca de un trazado
 enum RouteMatcher {
+    /// Distancia en línea recta al trazado para considerar que una gasolinera puede estar en el camino;
+    /// después se confirma por carretera
+    static let nearRoute = 300.0
+
     private struct Cell: Hashable { let x: Int; let y: Int }
     private struct Segment { let ax, ay, bx, by, start, length: Double }
 

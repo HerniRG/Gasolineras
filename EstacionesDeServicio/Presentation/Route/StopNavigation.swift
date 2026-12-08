@@ -116,6 +116,34 @@ struct StopNavigationButton: View {
     }
 }
 
+extension StopNavigation {
+    /// Navega hacia una gasolinera de la ruta sin saltarse los repostajes necesarios para llegar
+    struct Toward: View {
+        @ObservedObject var model: RouteModel
+        let stop: RouteStop
+        @EnvironmentObject private var viewModel: GasolinerasViewModel
+        @AppStorage(SettingsKey.avoidTolls) private var avoidTolls = false
+
+        var body: some View {
+            if let destination = model.destination {
+                let refuels = model.ahead(model.refuels(before: stop, liters: viewModel.fuelTankLiters,
+                                                        consumption: viewModel.consumption), from: viewModel.userLocation)
+                let stops = model.navigationStops(including: stop, refuels: refuels, from: viewModel.userLocation)
+                VStack(alignment: .leading, spacing: 4) {
+                    StopNavigationButton(stations: stops.map(\.station), origin: model.origin?.coordinate,
+                                         destination: destination.coordinate, avoidTolls: avoidTolls)
+                        .disabled(model.isChecking(refuels + [stop]))
+                    if let first = refuels.first {
+                        Text("Antes pasarás a repostar en \(first.station.rotulo) (\(first.station.localidadLegible), km \(Int(first.along / 1000)))\(refuels.count > 1 ? " y \(refuels.count - 1) más" : "").")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+        }
+    }
+}
+
 /// Avisa de que a una gasolinera no se llega, o se llega apurando, con lo que habrá en el depósito
 struct FuelReachLabel: View {
     let status: FuelReach.Status

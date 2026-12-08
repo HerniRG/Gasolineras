@@ -4,7 +4,6 @@ import UserNotifications
 /// Claves de los ajustes que se guardan fuera del modelo
 enum SettingsKey {
     static let navigationApp = "navigationApp"
-    static let routeOffset = "routeOffset"
     static let routeOrder = "routeOrder"
     static let avoidTolls = "avoidTolls"
 }
@@ -57,7 +56,6 @@ struct SearchSettingsView: View {
 }
 
 struct RouteSettingsView: View {
-    @AppStorage(SettingsKey.routeOffset) private var offset = 2000.0
     @AppStorage(SettingsKey.routeOrder) private var order = RouteOrder.cost
     @AppStorage(SettingsKey.navigationApp) private var navigationApp = ""
     @AppStorage(SettingsKey.avoidTolls) private var avoidTolls = false
@@ -65,11 +63,6 @@ struct RouteSettingsView: View {
     var body: some View {
         Form {
             Section("Gasolineras en ruta") {
-                Picker("Desvío máximo", selection: $offset) {
-                    Text("500 m").tag(500.0)
-                    Text("2 km").tag(2000.0)
-                    Text("5 km").tag(5000.0)
-                }
                 Picker("Orden", selection: $order) {
                     ForEach(RouteOrder.allCases, id: \.self) { Text($0.rawValue).tag($0) }
                 }

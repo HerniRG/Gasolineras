@@ -31,11 +31,15 @@ struct FuelPlan {
     var stops: [RouteStop] = []
     /// Kilómetro (en metros) a partir del cual no hay ninguna gasolinera al alcance
     var gapAt: Double?
+    /// Hacen falta más paradas de las que se proponen
+    var truncated = false
 }
 
 enum RoutePlanner {
     /// Margen para no apurar el depósito
     static let safety = 0.9
+    /// Más paradas que estas no se proponen
+    static let maxPlanStops = 12
     /// Diferencias menores no merecen pintar un tramo de otro color
     static let similarSpread = 0.02
 
@@ -66,29 +70,67 @@ enum RoutePlanner {
         return result
     }
 
-    /// Paradas para completar el viaje: dentro de lo que se alcanza, la que menos cuesta. Tras cada una se llena.
-    static func plan(length: Double, stops: [RouteStop], currentRange: Double, fullRange: Double,
+    /// Paradas que faltan para completar el viaje, además de las ya elegidas: dentro de lo que se alcanza,
+    /// la que menos cuesta de las que no obligan a parar más veces. Tras cada una se llena.
+    static func plan(length: Double, stops: [RouteStop], chosen: [RouteStop] = [], currentRange: Double, fullRange: Double,
                      cost: (RouteStop) -> Double) -> FuelPlan {
         var plan = FuelPlan()
         var position = 0.0
         var available = currentRange * safety
-        while length - position > available && plan.stops.count < 12 {
-            let reachable = stops.filter { $0.along > position && $0.along <= position + available }
-            // Recién llenado no tiene sentido volver a parar enseguida
-            let minimum = plan.stops.isEmpty ? position : position + fullRange * safety * 0.35
-            let later = reachable.filter { $0.along >= minimum }
-            guard let next = (later.isEmpty ? reachable : later).min(by: {
-                let a = cost($0), b = cost($1)
-                return a != b ? a < b : $0.along > $1.along
-            }) else {
-                plan.gapAt = position + available
-                break
+        for target in chosen.map(\.along).sorted() + [length] {
+            let after = stopsNeeded(after: stops, to: target, range: fullRange * safety)
+            while target - position > available && plan.stops.count < maxPlanStops {
+                var reachable = stops.filter { $0.along > position && $0.along <= position + available }
+                let fewest = reachable.compactMap { after[$0.id] }.min()
+                if let fewest { reachable = reachable.filter { after[$0.id] == fewest } }
+                // Con el depósito casi lleno no tiene sentido parar enseguida: antes se gasta un 35 %
+                let minimum = position + max(0, available - fullRange * safety * 0.65)
+                let later = reachable.filter { $0.along >= minimum }
+                guard let next = (later.isEmpty ? reachable : later).min(by: {
+                    let a = cost($0), b = cost($1)
+                    return a != b ? a < b : $0.along > $1.along
+                }) else {
+                    // Se anota el primer hueco y se sigue desde la siguiente parada elegida
+                    plan.gapAt = plan.gapAt ?? position + available
+                    break
+                }
+                plan.stops.append(next)
+                position = next.along
+                available = fullRange * safety
             }
-            plan.stops.append(next)
-            position = next.along
+            if plan.stops.count == maxPlanStops && target - position > available { plan.truncated = true }
+            position = target
             available = fullRange * safety
         }
         return plan
+    }
+
+    /// Cuántas paradas más hacen falta, como mínimo, para llegar a `target` después de llenar en cada gasolinera.
+    /// No aparecen las que no permiten llegar
+    private static func stopsNeeded(after stops: [RouteStop], to target: Double, range: Double) -> [String: Int] {
+        let ahead = stops.filter { $0.along < target }.sorted { $0.along < $1.along }
+        var needed: [String: Int] = [:]
+        // La más adelantada que queda al alcance es siempre la que menos paradas deja por delante
+        var farthest = ahead.count - 1
+        for index in ahead.indices.reversed() {
+            let stop = ahead[index]
+            if target - stop.along <= range {
+                needed[stop.id] = 0
+                continue
+            }
+            while farthest > index && ahead[farthest].along - stop.along > range { farthest -= 1 }
+            if farthest > index, let rest = needed[ahead[farthest].id] { needed[stop.id] = rest + 1 }
+        }
+        return needed
+    }
+
+    /// Lo que la app propone, en el orden en que conviene comprobarlo por carretera: lo que el usuario está
+    /// mirando, el plan, lo que ha elegido y las primeras de la lista. La mejor de cada tramo se comprueba
+    /// al abrirlo, para no gastar consultas en lo que quizá no se mire
+    static func toCheck(chosen: [RouteStop], focused: RouteStop?, plan: [RouteStop], cheapest: [RouteStop]) -> [RouteStop] {
+        var seen = Set<String>()
+        return ([focused].compactMap { $0 } + plan + chosen + cheapest.prefix(3))
+            .filter { seen.insert($0.id).inserted }
     }
 
     /// Alcance al ir hacia un punto, llenando en las paradas elegidas que quedan antes

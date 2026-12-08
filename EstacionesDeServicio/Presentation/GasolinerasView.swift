@@ -5,7 +5,7 @@ struct GasolinerasView: View {
     @State private var selectedTab: AppSection = .list
     @State private var isShowingPreferences = false
     @State private var isNavigatingToSearch = false
-    @StateObject private var routeModel = RouteModel()
+    @StateObject private var routeModel = RouteModel(defaults: .standard)
 
     enum AppSection { case list, map, route }
 

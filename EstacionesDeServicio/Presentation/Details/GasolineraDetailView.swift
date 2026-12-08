@@ -178,17 +178,18 @@ private struct TripStopRows: View {
     @ViewBuilder
     private func detourLine(_ stop: RouteStop) -> some View {
         if let detour = model.detours[stop.id] {
-            if detour.isNegligible {
-                Label("Está en la ruta, sin desvío", systemImage: "clock")
-                    .font(.subheadline).foregroundStyle(.secondary)
-            } else {
-                Label("A \(Format.distance(detour.meters)) de la ruta: unos \(Format.duration(detour.roundTripSeconds)) entre ir y volver",
-                      systemImage: "clock")
-                    .font(.subheadline).foregroundStyle(.secondary)
-            }
+            Label(detour.isOnRoute ? "Está en tu camino" : "Hay que salir de la ruta: añade \(Format.distance(detour.extraMeters))",
+                  systemImage: "arrow.triangle.branch")
+                .font(.subheadline).foregroundStyle(detour.isOnRoute ? Color.secondary : Color.orange)
+        } else {
+            Label(checked ? "No se ha podido comprobar si hay que salir de la ruta" : "Comprobando si hay que salir de la ruta…",
+                  systemImage: "arrow.triangle.branch")
+                .font(.subheadline).foregroundStyle(.secondary)
         }
     }
 
+    /// Ya se intentó comprobar
+    @State private var checked = false
     @ObservedObject var model: RouteModel
     let station: Gasolinera
     @AppStorage(SettingsKey.avoidTolls) private var avoidTolls = false
@@ -211,10 +212,22 @@ private struct TripStopRows: View {
         StopToggleButton(model: model, station: station)
             // Si aún no se conocía el desvío real, se calcula al abrir la ficha
             .task {
-                if let stop = model.stops.first(where: { $0.id == station.id }) { await model.ensureDetour(stop) }
+                guard let stop = model.stops.first(where: { $0.id == station.id }) else { return }
+                // También las que habría que usar para llegar hasta ella
+                let refuels = model.refuels(before: stop, liters: viewModel.fuelTankLiters, consumption: viewModel.consumption)
+                for refuel in refuels { await model.ensureDetour(refuel) }
+                // Si Apple pide esperar, se reintenta
+                var attempts = 0
+                while await !model.ensureDetour(stop), attempts < 4, !Task.isCancelled {
+                    attempts += 1
+                    try? await Task.sleep(for: .seconds(20))
+                }
+                checked = true
             }
-        if let destination = model.destination {
-            StopNavigationButton(stations: model.stations(including: station), origin: model.origin?.coordinate,
+        if let stop = model.stops.first(where: { $0.id == station.id }) {
+            StopNavigation.Toward(model: model, stop: stop)
+        } else if let destination = model.destination {
+            StopNavigationButton(stations: [station], origin: model.origin?.coordinate,
                                  destination: destination.coordinate, avoidTolls: avoidTolls)
         }
     }

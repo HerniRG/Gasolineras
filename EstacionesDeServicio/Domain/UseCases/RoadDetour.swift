@@ -1,12 +1,16 @@
 import Foundation
 
-/// Lo que cuesta desviarse de la ruta hasta una gasolinera, medido por carretera en un sentido
+/// Lo que añade al viaje parar en una gasolinera, medido por carretera
 struct RoadDetour: Equatable {
-    let meters: Double
-    let seconds: TimeInterval
+    /// Metros de más frente a seguir de largo
+    let extraMeters: Double
 
-    /// Tiempo que se pierde entre ir y volver a la ruta
-    var roundTripSeconds: TimeInterval { seconds * 2 }
-    /// Está tan cerca de la ruta que no se nota
-    var isNegligible: Bool { roundTripSeconds < 60 }
+    /// Un área de servicio o una gasolinera a pie de carretera añade unos cientos de metros;
+    /// salir de la autovía o cambiar de sentido, kilómetros
+    var isOnRoute: Bool { extraMeters <= 500 }
+
+    /// Compara pasar por la gasolinera (llegar y volver a la ruta) con seguir de largo
+    static func extra(viaMeters: Double, directMeters: Double) -> RoadDetour {
+        RoadDetour(extraMeters: max(0, viaMeters - directMeters))
+    }
 }

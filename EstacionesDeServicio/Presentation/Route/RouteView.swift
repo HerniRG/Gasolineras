@@ -1,7 +1,7 @@
 import SwiftUI
 import MapKit
 
-enum RouteOrder: String, CaseIterable { case cost = "Más baratas", along = "En orden de ruta" }
+enum RouteOrder: String, CaseIterable { case cost = "Por precio", along = "En orden de ruta" }
 
 struct RouteView: View {
     @EnvironmentObject var viewModel: GasolinerasViewModel
@@ -15,7 +15,6 @@ struct RouteView: View {
     @State private var task: Task<Void, Never>?
     @State private var showsFullMap = false
     @State private var isEditing = false
-    @AppStorage(SettingsKey.routeOffset) private var maxOffset = 2000.0
     @AppStorage(SettingsKey.routeOrder) private var order = RouteOrder.cost
     @AppStorage(SettingsKey.avoidTolls) private var avoidTolls = false
 
@@ -39,14 +38,30 @@ struct RouteView: View {
             }
         }
         .scrollDismissesKeyboard(.immediately)
+        // Un viaje que quedó a medias se vuelve a calcular al entrar
+        .onAppear {
+            if model.restoring != nil && model.route == nil && !model.isLoading { calculate() }
+        }
         // La portada se presenta desde la lista: una sección fuera de pantalla no llegaría a mostrarla
         .fullScreenCover(isPresented: $showsFullMap) {
             fullMap(currentStretches, plan: fuelPlan)
         }
         // Al cambiar lo que queda en el depósito se vuelve a la recomendación
-        .onChange(of: model.fuelLevel) { model.selectedStretch = nil }
-        .onChange(of: model.chosen) { model.tracker.update(stops: trackedStops) }
-        .onChange(of: maxOffset) { findStops() }
+        .onChange(of: model.fuelLevel) {
+            model.selectedStretch = nil
+            model.tracker.update(stops: trackedStops)
+            model.saveTrip()
+        }
+        .onChange(of: model.chosen) {
+            model.tracker.update(stops: trackedStops)
+            model.saveTrip()
+        }
+        // Si una resulta estar fuera de la ruta cambia la recomendación, también la del viaje en curso
+        .onChange(of: model.detours) { model.tracker.update(stops: trackedStops) }
+        // Cualquier cambio en lo que se propone se comprueba
+        .onChange(of: detourCandidates().map(\.id)) {
+            if !model.isMeasuring { refineDetours() }
+        }
         .onChange(of: avoidTolls) { useRoute() }
         .onChange(of: viewModel.selectedFuelType) { findStops() }
         .onChange(of: viewModel.dataRevision) { findStops() }
@@ -187,12 +202,14 @@ struct RouteView: View {
         guard let fastest = model.fastest else { return }
         model.route = avoidTolls ? model.tollFree ?? fastest : fastest
         model.selectedStretch = nil
+        // Una medida a medias de la ruta anterior no debe colarse en la nueva
+        model.cancelDetours()
         model.detours = [:]
         findStops()
     }
 
     private var tripSettings: String {
-        var parts = [viewModel.selectedFuelType.displayName, "desvío \(Format.distance(maxOffset))"]
+        var parts = [viewModel.selectedFuelType.displayName]
         if let range = currentRange { parts.append("llegas a \(Int(range / 1000)) km") }
         return parts.joined(separator: " · ")
     }
@@ -213,11 +230,6 @@ struct RouteView: View {
         Picker("Combustible", selection: $viewModel.selectedFuelType) {
             ForEach(viewModel.availableFuels) { Text($0.displayName).tag($0) }
         }
-        Picker("Desvío máximo", selection: $maxOffset) {
-            Text("500 m").tag(500.0)
-            Text("2 km").tag(2000.0)
-            Text("5 km").tag(5000.0)
-        }
         Toggle("Evitar peajes", isOn: $avoidTolls)
     }
 
@@ -235,6 +247,7 @@ struct RouteView: View {
 
     private func reset() {
         focus = nil
+        model.forgetTrip()
         model.origin = nil
         model.destination = nil
         model.originText = ""
@@ -269,8 +282,8 @@ struct RouteView: View {
             }
         }
 
-        if model.stops.isEmpty {
-            Text("No hay gasolineras con ese combustible tan cerca de la ruta. Amplía el desvío.")
+        if model.onRouteStops.isEmpty {
+            Text("No hay gasolineras con ese combustible en tu camino.")
                 .foregroundStyle(.secondary)
         } else if let selected {
             myStopsSection
@@ -280,20 +293,26 @@ struct RouteView: View {
                 }
                 if let best = selected.best {
                     highlight(best)
+                    checkingNote([best])
                 } else {
                     Text("No hay gasolineras en este tramo.").foregroundStyle(.secondary)
                 }
             }
-            list(model.stops.filter { $0.along >= selected.start && $0.along <= selected.end }, title: "En este tramo")
+            list(model.onRouteStops.filter { $0.along >= selected.start && $0.along <= selected.end }, title: "En este tramo")
         } else {
             // Con paradas propias la recomendación solo competiría con ellas
-            if model.myStops.isEmpty { recommendation(plan) } else { myStopsSection }
-            list(model.stops, title: "Todas las de la ruta (\(model.stops.count))")
+            if model.myStops.isEmpty {
+                recommendation(plan)
+            } else {
+                myStopsSection
+                missingStopsSection(plan)
+            }
+            list(model.onRouteStops, title: "En la ruta")
         }
     }
 
     private func map(_ stretches: [RouteStretch], plan: FuelPlan?, selected: Binding<Int?>) -> some View {
-        RouteMap(path: model.path, stretches: stretches, plan: model.myStops.isEmpty ? plan?.stops ?? [] : model.myStops,
+        RouteMap(path: model.path, stretches: stretches, plan: wholeTrip(plan),
                  reach: model.reach(to: model.path.length, liters: viewModel.fuelTankLiters,
                                     consumption: viewModel.consumption)?.limit,
                  extras: stretches.count > 1 ? [] : Array(cheapest.prefix(3)),
@@ -314,7 +333,9 @@ struct RouteView: View {
                             VStack(alignment: .leading, spacing: 10) {
                                 NavigationLink(destination: detail(best)) { row(best) }
                                     .buttonStyle(.plain)
+                                checkingNote([best])
                                 StopToggleButton(model: model, station: best.station)
+                                    .disabled(model.isChecking([best]) && !model.chosen.contains(best.id))
                                 navigationButton(best)
                             }
                             .padding()
@@ -345,19 +366,27 @@ struct RouteView: View {
                 Section {
                     Label("Llegas sin repostar: te alcanza para unos \(Int(range / 1000)) km.", systemImage: "checkmark.circle.fill")
                         .foregroundStyle(Color.accentColor)
-                    if let best = cheapest.first { highlight(best) }
+                    if let best = cheapest.first {
+                        highlight(best)
+                        checkingNote([best])
+                    }
                 } header: {
                     Text("Si quieres repostar de camino")
                 }
             } else {
                 Section {
                     ForEach(Array(plan.stops.enumerated()), id: \.element.id) { index, stop in
-                        highlight(stop, number: plan.stops.count > 1 ? index + 1 : nil)
+                        // Con varias, navegar a una sola se saltaría las demás
+                        highlight(stop, number: plan.stops.count > 1 ? index + 1 : nil, navigates: plan.stops.count == 1, planned: true)
                     }
-                    if let gap = plan.gapAt {
-                        Label("Ojo: desde el km \(Int(gap / 1000)) no hay gasolineras de la ruta a tu alcance. Reposta antes o amplía el desvío.",
-                              systemImage: "exclamationmark.triangle.fill")
-                            .foregroundStyle(.orange)
+                    checkingNote(plan.stops)
+                    gapWarning(plan)
+                    if plan.stops.count > 1, let destination = model.destination {
+                        addAllButton("Usar estas \(min(plan.stops.count, model.freeStops)) paradas", stops: plan.stops)
+                        StopNavigationButton(stations: plan.stops.prefix(StopNavigation.maxStops).map(\.station),
+                                             origin: model.origin?.coordinate, destination: destination.coordinate,
+                                             avoidTolls: avoidTolls)
+                            .disabled(model.isChecking(plan.stops))
                     }
                 } header: {
                     Text(plan.stops.count > 1 ? "Tus paradas recomendadas" : "Parada recomendada")
@@ -368,6 +397,7 @@ struct RouteView: View {
         } else if let best = cheapest.first {
             Section {
                 highlight(best)
+                checkingNote([best])
             } header: {
                 Text("La que más compensa")
             } footer: {
@@ -376,15 +406,92 @@ struct RouteView: View {
         }
     }
 
-    private func highlight(_ stop: RouteStop, number: Int? = nil) -> some View {
+    /// Con paradas ya elegidas, las que todavía hacen falta para llegar
+    @ViewBuilder
+    private func missingStopsSection(_ plan: FuelPlan?) -> some View {
+        if let plan, !plan.stops.isEmpty || plan.gapAt != nil || plan.truncated {
+            let trip = wholeTrip(plan)
+            Section {
+                ForEach(plan.stops) { stop in
+                    highlight(stop, number: trip.firstIndex { $0.id == stop.id }.map { $0 + 1 }, navigates: false, planned: true)
+                }
+                checkingNote(plan.stops)
+                gapWarning(plan)
+                if min(plan.stops.count, model.freeStops) > 1 {
+                    addAllButton("Añadir las \(min(plan.stops.count, model.freeStops))", stops: plan.stops)
+                }
+            } header: {
+                Text("Para completar el viaje")
+            } footer: {
+                Text("Se deja un 10 % de margen y se supone que llenas en cada parada.")
+            }
+        }
+    }
+
+    /// Las elegidas y las que faltan, en orden de paso
+    private func wholeTrip(_ plan: FuelPlan?) -> [RouteStop] {
+        (model.myStops + (plan?.stops ?? [])).sorted { $0.along < $1.along }
+    }
+
+    @ViewBuilder
+    private func gapWarning(_ plan: FuelPlan) -> some View {
+        if let gap = plan.gapAt {
+            Label("Ojo: desde el km \(Int(gap / 1000)) no hay gasolineras en tu camino a tu alcance. Reposta antes de ese punto.",
+                  systemImage: "exclamationmark.triangle.fill")
+                .foregroundStyle(.orange)
+        }
+        if plan.truncated {
+            Label("Harían falta más de \(RoutePlanner.maxPlanStops) paradas. Revisa el depósito y el consumo de tu vehículo.",
+                  systemImage: "exclamationmark.triangle.fill")
+                .foregroundStyle(.orange)
+        }
+    }
+
+    /// Mientras se comprueban las propuestas, y si no se ha podido hacer
+    @ViewBuilder
+    private func checkingNote(_ stops: [RouteStop]) -> some View {
+        if model.isChecking(stops) {
+            HStack(spacing: 8) {
+                ProgressView()
+                Text("Comprobando que no tengas que salir de la ruta…").font(.subheadline).foregroundStyle(.secondary)
+            }
+        } else if stops.contains(where: { model.detours[$0.id] == nil }) {
+            VStack(alignment: .leading, spacing: 6) {
+                Label("Aún sin comprobar si hay que salir de la ruta. Míralo antes de ir.",
+                      systemImage: "exclamationmark.triangle.fill")
+                    .font(.subheadline)
+                    .foregroundStyle(.orange)
+                Button("Reintentar") { refineDetours() }
+                    .font(.subheadline.weight(.semibold))
+                    .buttonStyle(.borderless)
+            }
+        }
+    }
+
+    private func addAllButton(_ title: String, stops: [RouteStop]) -> some View {
+        Button {
+            model.addStops(stops)
+        } label: {
+            Text(title)
+                .font(.headline)
+                .frame(maxWidth: .infinity)
+        }
+        .buttonStyle(.borderedProminent)
+        .controlSize(.large)
+        .disabled(model.isChecking(stops))
+    }
+
+    /// `planned`: forma parte del plan, que ya cuenta con repostar en las anteriores
+    private func highlight(_ stop: RouteStop, number: Int? = nil, navigates: Bool = true, planned: Bool = false) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             if let number {
                 Text("Parada \(number)").font(.caption.bold()).foregroundStyle(.secondary)
             }
-            NavigationLink(destination: detail(stop)) { row(stop) }
+            NavigationLink(destination: detail(stop)) { row(stop, warnsReach: !planned) }
             savingNote(stop)
             StopToggleButton(model: model, station: stop.station)
-            navigationButton(stop)
+                .disabled(model.isChecking([stop]) && !model.chosen.contains(stop.id))
+            if navigates { navigationButton(stop) }
         }
         .padding(.vertical, 4)
     }
@@ -392,26 +499,14 @@ struct RouteView: View {
     /// Lo que se ahorra frente a la media de la ruta y lo que cuesta en tiempo desviarse
     @ViewBuilder
     private func savingNote(_ stop: RouteStop) -> some View {
-        let detour = model.detours[stop.id]
         let saving = averagePrice.map {
             RoutePlanner.saving(stop, average: $0, liters: viewModel.fuelTankLiters,
-                                consumption: viewModel.consumption, roadMeters: detour?.meters)
+                                consumption: viewModel.consumption, roadMeters: roadMeters(stop))
         }
         if let saving, saving >= 1 {
             Label("Ahorras unos \(Int(saving.rounded())) € frente a la media de la ruta", systemImage: "eurosign.circle.fill")
                 .font(.subheadline)
                 .foregroundStyle(Color.accentColor)
-        }
-        if let detour, !detour.isNegligible {
-            Label("Te desvía unos \(Format.duration(detour.roundTripSeconds)) entre ir y volver", systemImage: "clock")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-            // Un ahorro pequeño no justifica perder varios minutos
-            if (saving ?? 0) < 1, detour.roundTripSeconds >= 5 * 60 {
-                Text("Casi no compensa desviarse.")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.orange)
-            }
         }
     }
 
@@ -419,12 +514,8 @@ struct RouteView: View {
         GasolineraDetailView(gasolinera: stop.station, trip: model)
     }
 
-    @ViewBuilder
     private func navigationButton(_ stop: RouteStop) -> some View {
-        if let destination = model.destination {
-            StopNavigationButton(stations: model.stations(including: stop.station), origin: model.origin?.coordinate,
-                                 destination: destination.coordinate, avoidTolls: avoidTolls)
-        }
+        StopNavigation.Toward(model: model, stop: stop)
     }
 
     @ViewBuilder
@@ -445,8 +536,12 @@ struct RouteView: View {
                         .font(.subheadline)
                         .foregroundStyle(.orange)
                 }
-                StopNavigationButton(stations: mine.map(\.station), origin: model.origin?.coordinate,
-                                     destination: destination.coordinate, avoidTolls: avoidTolls)
+                checkingNote(mine)
+                let pending = model.ahead(mine, from: viewModel.userLocation)
+                if !pending.isEmpty {
+                    StopNavigationButton(stations: pending.map(\.station), origin: model.origin?.coordinate,
+                                         destination: destination.coordinate, avoidTolls: avoidTolls)
+                }
                 Button("Quitar todas y ver la recomendación", role: .destructive) {
                     model.chosen = []
                     model.selectedStretch = nil
@@ -480,7 +575,7 @@ struct RouteView: View {
             Text(title)
         } footer: {
             VStack(alignment: .leading, spacing: 4) {
-                Text("Toca una gasolinera para ver su ficha y añadirla como parada. El coste incluye el depósito y el desvío de ida y vuelta.")
+                Text("Toca una gasolinera para ver su ficha y añadirla como parada. Son las que están junto a tu ruta.")
                 if currentRange != nil {
                     Text("El alcance supone que llenas el depósito en cada parada que añades.")
                 }
@@ -499,12 +594,14 @@ struct RouteView: View {
 
     private var fuelPlan: FuelPlan? {
         currentRange.map {
-            RoutePlanner.plan(length: model.path.length, stops: model.openStops, currentRange: $0, fullRange: fullRange, cost: cost)
+            RoutePlanner.plan(length: model.path.length, stops: model.openStops, chosen: model.myStops,
+                              currentRange: $0, fullRange: fullRange, cost: cost)
         }
     }
 
     private var averagePrice: Double? {
-        model.stops.isEmpty ? nil : model.stops.map(\.price).reduce(0, +) / Double(model.stops.count)
+        let stops = model.onRouteStops
+        return stops.isEmpty ? nil : stops.map(\.price).reduce(0, +) / Double(stops.count)
     }
 
     private var cheapest: [RouteStop] {
@@ -513,18 +610,23 @@ struct RouteView: View {
 
     private func cost(_ stop: RouteStop) -> Double {
         RefuelCost.total(price: stop.price, liters: viewModel.fuelTankLiters, distanceMeters: stop.offset,
-                         consumption: viewModel.consumption, roadMeters: model.detours[stop.id]?.meters)
+                         consumption: viewModel.consumption, roadMeters: roadMeters(stop))
     }
 
-    private func row(_ stop: RouteStop) -> some View {
+    /// Como un trayecto de ida; sin comprobar se supone que está en la ruta
+    private func roadMeters(_ stop: RouteStop) -> Double {
+        (model.detours[stop.id]?.extraMeters ?? 0) / 2
+    }
+
+    private func row(_ stop: RouteStop, warnsReach: Bool = true) -> some View {
         HStack(alignment: .top) {
             VStack(alignment: .leading, spacing: 3) {
                 Text(stop.station.rotulo).font(.headline).lineLimit(1)
                 Text(stop.station.localidadLegible).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
                 Text(routeNote(stop))
                     .font(.caption)
-                    .foregroundStyle(.secondary)
-                reachWarning(stop)
+                    .foregroundStyle(model.detours[stop.id]?.isOnRoute == false ? Color.orange : Color.secondary)
+                if warnsReach { reachWarning(stop) }
                 if model.chosen.contains(stop.id) {
                     Label("En tus paradas", systemImage: "checkmark.circle.fill")
                         .font(.caption.weight(.semibold))
@@ -543,9 +645,8 @@ struct RouteView: View {
 
     private func routeNote(_ stop: RouteStop) -> String {
         let km = "Km \(Int(stop.along / 1000))"
-        guard let detour = model.detours[stop.id] else { return "\(km) · a \(Format.distance(stop.offset)) de la ruta" }
-        if detour.isNegligible { return "\(km) · en la ruta" }
-        return "\(km) · a \(Format.distance(detour.meters)) de la ruta · desvío \(Format.duration(detour.roundTripSeconds))"
+        guard let detour = model.detours[stop.id], !detour.isOnRoute else { return km }
+        return "\(km) · hay que salir de la ruta (+\(Format.distance(detour.extraMeters)))"
     }
 
     /// Se comprueba a la hora a la que se llegará, no a la de ahora
@@ -585,6 +686,7 @@ struct RouteView: View {
                 Button {
                     text.wrappedValue = ""
                     if field == .origin { model.origin = nil } else { model.destination = nil }
+                    model.forgetTrip()
                     clear()
                 } label: {
                     Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
@@ -619,7 +721,7 @@ struct RouteView: View {
     private func clear() {
         task?.cancel()
         model.stopsTask?.cancel()
-        model.detourTask?.cancel()
+        model.cancelDetours()
         model.tracker.stop()
         model.detours = [:]
         model.route = nil
@@ -637,7 +739,9 @@ struct RouteView: View {
         clear()
         guard let destination = model.destination else { return }
         isEditing = false
-        guard let start = model.origin?.coordinate ?? viewModel.userLocation else {
+        // Al recuperar un viaje se sale del mismo sitio, no de donde se esté ahora
+        let saved = model.restoring.flatMap { $0.destination.place == destination ? $0.start.coordinate : nil }
+        guard let start = model.origin?.coordinate ?? saved ?? viewModel.userLocation else {
             model.message = "Activa la ubicación o escribe un origen."
             return
         }
@@ -649,7 +753,16 @@ struct RouteView: View {
                 request.destination = MKMapItem(placemark: MKPlacemark(coordinate: destination.coordinate))
                 request.transportType = .automobile
                 request.tollPreference = tolls
-                return try? await MKDirections(request: request).calculate().routes.first
+                // Si Apple pide esperar por tantas consultas seguidas, se espera en vez de dar error
+                for _ in 0..<8 where !Task.isCancelled {
+                    do {
+                        return try await MKDirections(request: request).calculate().routes.first
+                    } catch {
+                        guard (error as? MKError)?.code == .loadingThrottled else { return nil }
+                        try? await Task.sleep(for: .seconds(10))
+                    }
+                }
+                return nil
             }
             let fastest = await directions(.any)
             var free: MKRoute?
@@ -662,7 +775,10 @@ struct RouteView: View {
             if let fastest {
                 model.fastest = fastest
                 model.tollFree = free
+                model.start = start
                 useRoute()
+                model.finishRestoring()
+                model.saveTrip()
             } else {
                 model.message = "No se pudo calcular la ruta. Comprueba la conexión."
             }
@@ -675,13 +791,12 @@ struct RouteView: View {
         polyline.getCoordinates(&coordinates, range: NSRange(location: 0, length: polyline.pointCount))
         let stations = viewModel.gasolineras
         let fuel = viewModel.selectedFuelType
-        let offset = maxOffset
         let path = coordinates
         model.path = RoutePath(coordinates)
         model.stopsTask?.cancel()
         model.stopsTask = Task {
             let stops = await Task.detached(priority: .userInitiated) {
-                RouteMatcher.stops(along: path, stations: stations, fuel: fuel, maxOffset: offset)
+                RouteMatcher.stops(along: path, stations: stations, fuel: fuel, maxOffset: RouteMatcher.nearRoute)
             }.value
             if !Task.isCancelled {
                 model.stops = stops
@@ -690,28 +805,19 @@ struct RouteView: View {
         }
     }
 
-    /// Las que pueden acabar siendo la recomendación: se les calcula el desvío real
+    /// Lo que se está proponiendo y por tanto hay que comprobar por carretera
     private func detourCandidates() -> [RouteStop] {
-        var wanted = Array(cheapest.prefix(5))
-        wanted += currentStretches.compactMap(\.best)
-        wanted += fuelPlan?.stops ?? []
-        var seen = Set<String>()
-        return wanted.filter { seen.insert($0.id).inserted }
+        let stretch = currentStretches.first { $0.id == model.selectedStretch }
+        // Si para llegar a la que se está mirando hay que repostar antes, esas paradas también se proponen
+        let refuels = stretch?.best.map {
+            model.refuels(before: $0, liters: viewModel.fuelTankLiters, consumption: viewModel.consumption)
+        } ?? []
+        return RoutePlanner.toCheck(chosen: model.myStops + refuels, focused: stretch?.best, plan: fuelPlan?.stops ?? [],
+                                    cheapest: cheapest)
     }
 
-    /// Pide al navegador de Apple el desvío real hasta las candidatas; dos pasadas por si cambia el orden
     private func refineDetours() {
-        model.detourTask?.cancel()
-        model.detourTask = Task {
-            for _ in 0..<2 {
-                let missing = detourCandidates().filter { model.detours[$0.id] == nil }
-                if missing.isEmpty { return }
-                for stop in missing {
-                    if Task.isCancelled { return }
-                    await model.ensureDetour(stop)
-                }
-            }
-        }
+        model.refineDetours(candidates: detourCandidates)
     }
 
     private func duration(_ seconds: TimeInterval) -> String {

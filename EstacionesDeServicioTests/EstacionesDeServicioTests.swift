@@ -212,6 +212,47 @@ final class RoutePlannerTests: XCTestCase {
         XCTAssertNil(plan.gapAt)
     }
 
+    func testPlanCompletesTheChosenStops() {
+        let stops = [stop("barata", km: 150, price: 1.30), stop("otra", km: 160, price: 1.45),
+                     stop("lejana", km: 170, price: 1.45),
+                     stop("media", km: 400, price: 1.35), stop("final", km: 600, price: 1.40)]
+        func missing(_ ids: [String]) -> [String] {
+            RoutePlanner.plan(length: 700_000, stops: stops, chosen: stops.filter { ids.contains($0.id) },
+                              currentRange: 180_000, fullRange: 300_000) { $0.price }.stops.map(\.id)
+        }
+        // Al elegir una de las recomendadas se mantienen las otras
+        XCTAssertEqual(missing(["media"]), ["barata", "final"])
+        // Al cambiar una por otra, el resto del plan se ajusta
+        XCTAssertEqual(missing(["otra"]), ["media", "final"])
+        // Si a la elegida no se llega, se propone repostar antes
+        XCTAssertEqual(missing(["lejana"]), ["barata", "media", "final"])
+        XCTAssertEqual(missing(["barata", "media", "final"]), [])
+    }
+
+    func testFullTankDoesNotStopRightAway() {
+        let stops = [stop("salida", km: 1, price: 1.10), stop("despues", km: 200, price: 1.30)]
+        let plan = RoutePlanner.plan(length: 450_000, stops: stops, currentRange: 300_000, fullRange: 300_000) { $0.price }
+        XCTAssertEqual(plan.stops.map(\.id), ["despues"])
+    }
+
+    func testOnlyStationsThatBarelyAddDistanceAreOnRoute() {
+        // Área de servicio del mismo sentido frente a la del contrario, que obliga a dar la vuelta
+        XCTAssertTrue(RoadDetour.extra(viaMeters: 16_350, directMeters: 16_000).isOnRoute)
+        XCTAssertFalse(RoadDetour.extra(viaMeters: 22_000, directMeters: 16_000).isOnRoute)
+        XCTAssertEqual(RoadDetour.extra(viaMeters: 15_900, directMeters: 16_000).extraMeters, 0)
+    }
+
+    @MainActor
+    func testStationsOffRouteAreNotRecommended() {
+        let model = RouteModel()
+        model.stops = [stop("dentro", km: 10, price: 1.5), stop("fuera", km: 20, price: 1.1), stop("sinComprobar", km: 30, price: 1.4)]
+        model.detours = ["dentro": RoadDetour(extraMeters: 100), "fuera": RoadDetour(extraMeters: 3_000)]
+        XCTAssertEqual(model.openStops.map(\.id), ["dentro", "sinComprobar"])
+        // Si el usuario ya la había elegido, sigue en sus paradas
+        model.chosen = ["fuera"]
+        XCTAssertEqual(model.myStops.map(\.id), ["fuera"])
+    }
+
     func testPlanWithoutStopsOrWithGap() {
         let enough = RoutePlanner.plan(length: 100_000, stops: [], currentRange: 200_000, fullRange: 400_000) { $0.price }
         XCTAssertTrue(enough.stops.isEmpty)
@@ -446,12 +487,6 @@ final class TripProgressTests: XCTestCase {
 }
 
 final class DetourTests: XCTestCase {
-    func testRoundTripDoublesOneWayTime() {
-        let detour = RoadDetour(meters: 2_000, seconds: 240)
-        XCTAssertEqual(detour.roundTripSeconds, 480)
-        XCTAssertFalse(detour.isNegligible)
-        XCTAssertTrue(RoadDetour(meters: 40, seconds: 20).isNegligible)
-    }
 
     func testDurationFormat() {
         XCTAssertEqual(Format.duration(20), "1 min")
@@ -491,5 +526,410 @@ final class SiriAnswerTests: XCTestCase {
         XCTAssertEqual(NavigationApp.waze.directionsURL(to: point)?.scheme, "waze")
         XCTAssertEqual(NavigationApp.googleMaps.directionsURL(to: point)?.scheme, "comgooglemaps")
         XCTAssertEqual(NavigationApp.appleMaps.directionsURL(to: point)?.host, "maps.apple.com")
+    }
+}
+
+@MainActor
+final class SavedTripTests: XCTestCase {
+    private var defaults: UserDefaults!
+    private let tudela = CLLocationCoordinate2D(latitude: 42.06, longitude: -1.60)
+    private let cadiz = CLLocationCoordinate2D(latitude: 36.53, longitude: -6.29)
+
+    override func setUp() {
+        defaults = UserDefaults(suiteName: "SavedTripTests")
+        defaults.removePersistentDomain(forName: "SavedTripTests")
+    }
+
+    private func trip(origin: Place? = nil) -> RouteModel {
+        let model = RouteModel(defaults: defaults)
+        model.origin = origin
+        model.destination = Place(name: "Cádiz", coordinate: cadiz)
+        model.start = origin?.coordinate ?? tudela
+        model.path = RoutePath([tudela, cadiz])
+        model.fuelLevel = 0.25
+        model.chosen = ["a", "b"]
+        return model
+    }
+
+    func testTheTripAndItsStopsComeBack() {
+        trip().saveTrip()
+        let restored = RouteModel(defaults: defaults)
+        XCTAssertEqual(restored.destination?.name, "Cádiz")
+        XCTAssertEqual(restored.destinationText, "Cádiz")
+        XCTAssertNil(restored.origin)
+        XCTAssertEqual(restored.restoring?.start.latitude, tudela.latitude)
+        XCTAssertEqual(restored.fuelLevel, 0.25)
+        // Las paradas se devuelven cuando la ruta vuelve a estar calculada
+        XCTAssertTrue(restored.chosen.isEmpty)
+        restored.finishRestoring()
+        XCTAssertEqual(restored.chosen, ["a", "b"])
+        XCTAssertNil(restored.restoring)
+    }
+
+    func testRecalculatingDoesNotOverwriteTheSavedStops() {
+        trip().saveTrip()
+        let restored = RouteModel(defaults: defaults)
+        // Mientras se recupera (o si no hay conexión) no se guarda nada encima
+        restored.path = RoutePath([tudela, cadiz])
+        restored.start = tudela
+        restored.saveTrip()
+        XCTAssertEqual(SavedTrip.load(from: defaults)?.chosen, ["a", "b"])
+    }
+
+    func testAnotherDestinationDoesNotInheritTheStops() {
+        trip().saveTrip()
+        let restored = RouteModel(defaults: defaults)
+        restored.destination = Place(name: "Bilbao", coordinate: tudela)
+        restored.finishRestoring()
+        XCTAssertTrue(restored.chosen.isEmpty)
+    }
+
+    func testOldOrDeletedTripsDoNotComeBack() {
+        trip().saveTrip(now: Date(timeIntervalSinceNow: -SavedTrip.lifetime - 60))
+        XCTAssertNil(RouteModel(defaults: defaults).destination)
+        let model = trip()
+        model.saveTrip()
+        model.forgetTrip()
+        XCTAssertNil(RouteModel(defaults: defaults).destination)
+    }
+
+    func testNothingIsSavedWithoutARouteOrWithDamagedData() {
+        let model = trip()
+        model.path = RoutePath([])
+        model.saveTrip()
+        XCTAssertNil(SavedTrip.load(from: defaults))
+        defaults.set(Data("basura".utf8), forKey: SavedTrip.key)
+        XCTAssertNil(RouteModel(defaults: defaults).destination)
+    }
+}
+
+/// Navegar hacia una gasolinera sin saltarse repostajes
+@MainActor
+final class NavigationStopsTests: XCTestCase {
+    private let origin = CLLocationCoordinate2D(latitude: 40, longitude: -3)
+
+    private func stop(_ id: String, km: Double, price: Double = 1.5) -> RouteStop {
+        RouteStop(station: station(id, price: price), price: price, offset: 0, along: km * 1000)
+    }
+
+    /// Ruta recta hacia el sur de algo más de 600 km, 40 L a 8 L/100: 500 km con el depósito lleno
+    private func model(level: Double?) -> RouteModel {
+        let model = RouteModel()
+        model.path = RoutePath([origin, CLLocationCoordinate2D(latitude: 34.5, longitude: -3)])
+        model.stops = [stop("antes", km: 80, price: 1.3), stop("otra", km: 100), stop("destino", km: 300), stop("lejos", km: 550)]
+        model.fuelLevel = level
+        return model
+    }
+
+    private func ids(_ model: RouteModel, to id: String, from location: CLLocationCoordinate2D? = nil) -> [String] {
+        let target = model.stops.first { $0.id == id }!
+        let refuels = model.ahead(model.refuels(before: target, liters: 40, consumption: 8), from: location)
+        return model.navigationStops(including: target, refuels: refuels, from: location).map(\.id)
+    }
+
+    func testAnUnreachableStationIsPrecededByARefuel() {
+        XCTAssertEqual(ids(model(level: 0.25), to: "destino"), ["antes", "destino"])
+    }
+
+    func testNoExtraStopWhenItIsReachableOrFuelIsUnknown() {
+        XCTAssertEqual(ids(model(level: 1), to: "destino"), ["destino"])
+        XCTAssertEqual(ids(model(level: nil), to: "destino"), ["destino"])
+    }
+
+    func testChosenStopsCountAsRefuels() {
+        let model = model(level: 0.25)
+        model.chosen = ["otra"]
+        XCTAssertEqual(ids(model, to: "destino"), ["otra", "destino"])
+    }
+
+    func testStopsAlreadyLeftBehindAreNotRevisited() {
+        let model = model(level: 1)
+        model.chosen = ["antes"]
+        // Unos 200 km más adelante
+        let onTheWay = CLLocationCoordinate2D(latitude: 38.2, longitude: -3)
+        XCTAssertEqual(ids(model, to: "destino", from: onTheWay), ["destino"])
+        XCTAssertEqual(ids(model, to: "destino", from: origin), ["antes", "destino"])
+        // Lejos de la ruta no se puede saber qué se ha pasado
+        let elsewhere = CLLocationCoordinate2D(latitude: 38.2, longitude: -1)
+        XCTAssertEqual(ids(model, to: "destino", from: elsewhere), ["antes", "destino"])
+        // Planificando desde otro origen tampoco se quita nada
+        model.origin = Place(name: "Madrid", coordinate: origin)
+        XCTAssertEqual(ids(model, to: "destino", from: onTheWay), ["antes", "destino"])
+    }
+}
+
+/// Casos límite del plan de paradas
+final class FuelPlanEdgeTests: XCTestCase {
+    private func stop(_ km: Double, price: Double = 1.5) -> RouteStop {
+        RouteStop(station: station("\(km)-\(price)"), price: price, offset: 0, along: km * 1000)
+    }
+
+    private func plan(_ km: Double, _ stops: [RouteStop], chosen: [RouteStop] = [], now: Double, full: Double) -> FuelPlan {
+        RoutePlanner.plan(length: km * 1000, stops: stops, chosen: chosen,
+                          currentRange: now * 1000, fullRange: full * 1000) { $0.price }
+    }
+
+    func testCheapStationDoesNotAddAnExtraStop() {
+        let result = plan(700, [stop(100, price: 1.1), stop(200, price: 1.9), stop(450)], now: 250, full: 300)
+        XCTAssertEqual(result.stops.map(\.along), [200_000, 450_000])
+        XCTAssertNil(result.gapAt)
+    }
+
+    func testCheapestIsStillChosenWhenItDoesNotAddStops() {
+        let stops = [stop(310, price: 1.4), stop(340, price: 1.2), stop(200, price: 1.1)]
+        XCTAssertEqual(plan(600, stops, now: 400, full: 400).stops.map(\.along), [340_000])
+    }
+
+    func testUnavoidableGapIsReportedAsFarAsPossible() {
+        let result = plan(900, [stop(100, price: 1.1), stop(200, price: 1.9)], now: 250, full: 300)
+        XCTAssertEqual(result.gapAt, 470_000)
+    }
+
+    func testPlanningGoesOnAfterAGapIfAChosenStopIsBeyond() {
+        let far = stop(600), last = stop(800)
+        let result = plan(1_000, [far, last], chosen: [far], now: 100, full: 300)
+        XCTAssertEqual(result.gapAt, 90_000)
+        XCTAssertEqual(result.stops.map(\.along), [800_000])
+    }
+
+    func testOrderOfChosenStopsDoesNotMatter() {
+        let all = [stop(150), stop(400), stop(650)]
+        XCTAssertTrue(plan(900, all, chosen: [all[2], all[0], all[1]], now: 180, full: 300).stops.isEmpty)
+    }
+
+    func testEmptyTripsAndEmptyTank() {
+        XCTAssertTrue(plan(0, [], now: 0, full: 300).stops.isEmpty)
+        XCTAssertNil(plan(0, [], now: 0, full: 300).gapAt)
+        XCTAssertEqual(plan(100, [stop(50)], now: 0, full: 300).gapAt, 0)
+    }
+
+    func testTooManyStopsIsNotShownAsACompletePlan() {
+        let stops = (1...199).map { stop(Double($0) * 5) }
+        let result = plan(1_000, stops, now: 20, full: 20)
+        XCTAssertEqual(result.stops.count, 12)
+        XCTAssertTrue(result.truncated)
+        XCTAssertFalse(plan(500, [stop(150), stop(400)], now: 180, full: 300).truncated)
+    }
+
+    /// Referencia sencilla: parando cada vez en la más adelantada que se alcanza
+    private func fewestStops(_ km: Double, _ stops: [RouteStop], now: Double, full: Double) -> Int {
+        var position = 0.0, available = now * 900, count = 0
+        while km * 1000 - position > available {
+            guard let next = stops.map(\.along).filter({ $0 > position && $0 <= position + available }).max() else { break }
+            position = next
+            available = full * 900
+            count += 1
+        }
+        return count
+    }
+
+    func testRandomTripsAlwaysGiveAUsablePlan() {
+        var random = SeededGenerator(state: 2026)
+        for trip in 0..<3_000 {
+            let length = Double.random(in: 50...1_200, using: &random)
+            let full = Double.random(in: 150...800, using: &random)
+            let now = full * Double.random(in: 0.12...1, using: &random)
+            let stops = (0..<Int.random(in: 0...25, using: &random)).map { _ in
+                stop(Double.random(in: 1..<length, using: &random), price: Double.random(in: 1.1...1.9, using: &random))
+            }.sorted { $0.along < $1.along }
+            let chosen = stops.filter { _ in Int.random(in: 0..<6, using: &random) == 0 }
+            func shortfall(_ list: [RouteStop]) -> Double? {
+                RoutePlanner.shortfall(length: length * 1000, stops: list, currentRange: now * 1000, fullRange: full * 1000)
+            }
+            let result = plan(length, stops, chosen: chosen, now: now, full: full)
+            if result.truncated { continue }
+            // Si parando en todas se llega, el plan también tiene que llegar
+            if shortfall(stops) == nil {
+                XCTAssertNil(result.gapAt, "viaje \(trip)")
+                XCTAssertNil(shortfall(chosen + result.stops), "viaje \(trip)")
+            }
+            // Sin paradas elegidas, no se proponen más de las imprescindibles
+            if chosen.isEmpty, shortfall(stops) == nil {
+                XCTAssertEqual(result.stops.count, fewestStops(length, stops, now: now, full: full), "viaje \(trip)")
+            }
+            let ids = (chosen + result.stops).map(\.id)
+            XCTAssertEqual(ids.count, Set(ids).count, "viaje \(trip): paradas repetidas")
+            // Aceptadas todas las propuestas, no quedan más por proponer
+            if result.gapAt == nil {
+                XCTAssertTrue(plan(length, stops, chosen: chosen + result.stops, now: now, full: full).stops.isEmpty, "viaje \(trip)")
+            }
+        }
+    }
+}
+
+private struct SeededGenerator: RandomNumberGenerator {
+    var state: UInt64
+    mutating func next() -> UInt64 {
+        state &+= 0x9E37_79B9_7F4A_7C15
+        var z = state
+        z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
+        z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
+        return z ^ (z >> 31)
+    }
+}
+
+@MainActor
+final class RouteModelTests: XCTestCase {
+    private func stop(_ index: Int) -> RouteStop {
+        RouteStop(station: station("s\(index)"), price: 1.5, offset: 0, along: Double(index) * 1000)
+    }
+
+    func testAddingSeveralStopsRespectsTheNavigationLimit() {
+        let model = RouteModel()
+        model.stops = (1...14).map { stop($0) }
+        model.toggleStop("s14")
+        model.addStops(Array(model.stops.prefix(12)))
+        XCTAssertEqual(model.myStops.count, StopNavigation.maxStops)
+        XCTAssertTrue(model.chosen.contains("s14"))
+        XCTAssertEqual(model.freeStops, 0)
+    }
+
+    func testChosenStationsOutsideTheRouteDoNotUseUpTheLimit() {
+        let model = RouteModel()
+        model.chosen = ["de-otro-combustible"]
+        model.stops = [stop(1)]
+        XCTAssertEqual(model.freeStops, StopNavigation.maxStops)
+    }
+
+    func testDetoursAreMeasuredUntilEveryCandidateIsKnown() async {
+        let model = RouteModel()
+        let all = [stop(1), stop(2), stop(3)]
+        var calls: [String] = []
+        // Al medir una aparece otra candidata; Apple pide esperar la primera vez
+        model.refineDetours(candidates: { Array(all.prefix(model.detours.count + 1)) }, pause: .milliseconds(1)) { stop in
+            calls.append(stop.id)
+            if calls.count == 1 { return false }
+            model.detours[stop.id] = RoadDetour(extraMeters: 0)
+            return true
+        }
+        await model.detourTask?.value
+        XCTAssertFalse(model.isMeasuring)
+        XCTAssertEqual(calls, ["s1", "s1", "s2", "s3"])
+    }
+
+    func testChecksAlwaysLeaveRoomToCalculateARoute() {
+        let now = Date(timeIntervalSinceNow: 3_600)
+        var reserved = 0
+        while RouteModel.reserveChecks(3, now: now) { reserved += 3 }
+        XCTAssertEqual(reserved, RouteModel.checkBudget)
+        XCTAssertFalse(RouteModel.reserveChecks(3, now: now.addingTimeInterval(59)))
+        XCTAssertTrue(RouteModel.reserveChecks(3, now: now.addingTimeInterval(60)))
+        // Se deja el cupo libre para el resto de pruebas
+        XCTAssertTrue(RouteModel.reserveChecks(0, now: now.addingTimeInterval(200)))
+    }
+
+    func testBusyIsKnownAsSoonAsThereIsSomethingToCheck() {
+        let model = RouteModel()
+        let one = stop(1)
+        model.refineDetours(candidates: { [one] }) { _ in true }
+        XCTAssertTrue(model.isChecking([one]))
+        model.cancelDetours()
+        XCTAssertFalse(model.isChecking([one]))
+        model.refineDetours(candidates: { [] }) { _ in true }
+        XCTAssertFalse(model.isMeasuring)
+    }
+
+    func testAStationThatCannotBeCheckedDoesNotBlockTheOthers() async {
+        let model = RouteModel()
+        let all = [stop(1), stop(2), stop(3)]
+        var calls: [String] = []
+        model.refineDetours(candidates: { all }) { stop in
+            calls.append(stop.id)
+            if stop.id != "s1" { model.detours[stop.id] = RoadDetour(extraMeters: 0) }
+            return true
+        }
+        await model.detourTask?.value
+        XCTAssertEqual(calls, ["s1", "s2", "s3"])
+        XCTAssertFalse(model.isMeasuring)
+        XCTAssertFalse(model.isChecking(all))
+    }
+
+    func testItGivesUpIfAppleKeepsAskingToWait() async {
+        let model = RouteModel()
+        let all = [stop(1)]
+        var calls = 0
+        model.refineDetours(candidates: { all }, pause: .milliseconds(1)) { _ in
+            calls += 1
+            return false
+        }
+        await model.detourTask?.value
+        XCTAssertEqual(calls, 7)
+        XCTAssertFalse(model.isMeasuring)
+    }
+
+    func testNoButtonStaysBlockedWhenAppleAsksToWait() async {
+        let model = RouteModel()
+        let one = stop(1)
+        var blockedWhileWaiting: Bool?
+        var calls = 0
+        model.refineDetours(candidates: { [one] }, pause: .milliseconds(1)) { _ in
+            calls += 1
+            if calls == 2 { blockedWhileWaiting = model.isChecking([one]) }
+            if calls < 3 { return false }
+            model.detours[one.id] = RoadDetour(extraMeters: 0)
+            return true
+        }
+        await model.detourTask?.value
+        XCTAssertEqual(blockedWhileWaiting, false)
+        XCTAssertFalse(model.isThrottled)
+    }
+
+    func testTheReplacementOfARejectedStationIsCheckedNext() async {
+        let model = RouteModel()
+        let first = stop(1), replacement = stop(2), other = stop(3)
+        var calls: [String] = []
+        model.refineDetours(candidates: {
+            model.detours[first.id] == nil ? [first, other] : [replacement, other]
+        }) { stop in
+            calls.append(stop.id)
+            model.detours[stop.id] = RoadDetour(extraMeters: stop.id == first.id ? 9_000 : 0)
+            return true
+        }
+        await model.detourTask?.value
+        XCTAssertEqual(calls, ["s1", "s2", "s3"])
+    }
+
+    /// Lo que se pidió: sea cual sea el viaje, nada de lo que se propone obliga a salir de la ruta
+    func testNothingProposedIsOffRouteOnRandomTrips() async {
+        var random = SeededGenerator(state: 7)
+        for trip in 0..<300 {
+            let length = Double.random(in: 40...1_000, using: &random) * 1000
+            let full = Double.random(in: 200...750, using: &random) * 1000
+            let now = full * Double.random(in: 0.12...1, using: &random)
+            let model = RouteModel()
+            model.stops = (0..<Int.random(in: 1...50, using: &random)).map { index in
+                RouteStop(station: station("t\(index)", price: 1.5), price: Double.random(in: 1.1...1.9, using: &random),
+                          offset: 0, along: Double.random(in: 1..<length, using: &random))
+            }.sorted { $0.along < $1.along }
+            // La verdad que irá descubriendo la comprobación: una de cada dos obliga a salir
+            let offRoute = Set(model.stops.map(\.id).filter { _ in Bool.random(using: &random) })
+            var focused: Int?
+            func plan() -> FuelPlan {
+                RoutePlanner.plan(length: length, stops: model.openStops, currentRange: now, fullRange: full) { $0.price }
+            }
+            func stretches() -> [RouteStretch] {
+                RoutePlanner.stretches(length: length, stops: model.openStops) { $0.price }
+            }
+            func candidates() -> [RouteStop] {
+                RoutePlanner.toCheck(chosen: model.myStops, focused: stretches().first { $0.id == focused }?.best,
+                                     plan: plan().stops,
+                                     cheapest: model.openStops.sorted { $0.price < $1.price })
+            }
+            // En la app se relanza cada vez que cambia lo propuesto
+            for stretch in [nil] + stretches().map({ Optional($0.id) }) {
+                focused = stretch
+                model.refineDetours(candidates: candidates) { stop in
+                    model.detours[stop.id] = RoadDetour(extraMeters: offRoute.contains(stop.id) ? 5_000 : 100)
+                    return true
+                }
+                await model.detourTask?.value
+                let proposed = plan().stops + model.openStops.sorted { $0.price < $1.price }.prefix(3)
+                    + [stretches().first { $0.id == focused }?.best].compactMap { $0 }
+                for stop in proposed {
+                    XCTAssertNotNil(model.detours[stop.id], "viaje \(trip): propuesta sin comprobar")
+                    XCTAssertFalse(offRoute.contains(stop.id), "viaje \(trip): propuesta fuera de la ruta")
+                }
+            }
+        }
     }
 }
