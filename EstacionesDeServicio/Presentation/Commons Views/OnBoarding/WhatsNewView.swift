@@ -2,7 +2,7 @@ import SwiftUI
 
 /// Novedades para quien ya tenía la app instalada
 struct WhatsNewView: View {
-    static let version = "1.3"
+    static let version = "1.4"
     static let seenKey = "whatsNewSeen"
 
     @Environment(\.dismiss) private var dismiss
@@ -17,14 +17,14 @@ struct WhatsNewView: View {
                         .multilineTextAlignment(.center)
                         .padding(.top, 20)
                         .padding(.bottom, 6)
-                    FeatureRow(icon: "location.fill", color: .teal, title: "Sigue tu viaje",
-                               text: "La próxima parada y los km que faltan, en la pantalla de bloqueo y la Dynamic Island mientras navegas.")
-                    FeatureRow(icon: "clock.fill", color: .orange, title: "Desvío y horario a tu llegada",
-                               text: "Cada gasolinera de la ruta indica cuánto te desvía y si estará abierta cuando llegues.")
-                    FeatureRow(icon: "square.grid.2x2.fill", color: .purple, title: "Widgets a tu medida",
-                               text: "Elige el combustible de cada widget y ponlo también en la pantalla de bloqueo.")
-                    FeatureRow(icon: "mic.fill", color: .indigo, title: "Siri te entiende mejor",
-                               text: "Pídele la más barata, que te lleve hasta ella o los precios de tus favoritas.")
+                    FeatureRow(icon: "fuelpump.fill", color: .teal, title: "El viaje entero de un toque",
+                               text: "Usa todas las paradas recomendadas a la vez, o cambia una y la app completa las que falten.")
+                    FeatureRow(icon: "arrow.up.circle.fill", color: .orange, title: "Sin salirte de la ruta",
+                               text: "Las paradas que te propone se comprueban por carretera: nada de dar la vuelta ni salir de la autovía.")
+                    FeatureRow(icon: "bookmark.fill", color: .purple, title: "Tu viaje te espera",
+                               text: "Si la app se cierra, la ruta y tus paradas siguen ahí durante un día.")
+                    FeatureRow(icon: "arrow.triangle.turn.up.right.diamond.fill", color: .indigo, title: "Navega sin quedarte corto",
+                               text: "Si vas a una gasolinera a la que no llegas, antes te lleva a repostar.")
                 }
                 .padding(.horizontal)
             }
