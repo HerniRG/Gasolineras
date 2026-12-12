@@ -16,19 +16,25 @@ struct PricePin: View {
     let tier: PriceTier
     let isCheapest: Bool
     let isSelected: Bool
+    var brand: Brand?
+
+    /// Esquina del pin; el logo usa la misma menos el margen, para que los bordes queden paralelos
+    static let radius: CGFloat = 10
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 3) {
+            HStack(spacing: 4) {
+                if let brand { BrandBadge(brand: brand, size: 24, cornerRadius: PricePin.radius - 3) }
                 if isCheapest { Image(systemName: "star.fill").foregroundStyle(.yellow) }
                 Text(Format.price(price))
             }
             .font(.caption.bold().monospacedDigit())
             .foregroundStyle(.white)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 5)
-            .background(tier.color, in: Capsule())
-            .overlay(Capsule().stroke(.white, lineWidth: isSelected ? 2.5 : 1))
+            .padding(.leading, brand == nil ? 8 : 3)
+            .padding(.trailing, 8)
+            .padding(.vertical, brand == nil ? 5 : 3)
+            .background(tier.color, in: RoundedRectangle(cornerRadius: Self.radius, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: Self.radius, style: .continuous).stroke(.white, lineWidth: isSelected ? 2.5 : 1))
             Image(systemName: "arrowtriangle.down.fill")
                 .font(.system(size: 8))
                 .foregroundStyle(tier.color)

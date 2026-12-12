@@ -25,15 +25,25 @@ struct GasolineraDetailView: View {
                 Map(initialPosition: .region(MKCoordinateRegion(center: gasolinera.coordinate,
                                                                 latitudinalMeters: 700, longitudinalMeters: 700)),
                     interactionModes: []) {
-                    Marker(gasolinera.rotulo, systemImage: "fuelpump.fill", coordinate: gasolinera.coordinate)
-                        .tint(Color.accentColor)
+                    if let brand = gasolinera.brand {
+                        Annotation(gasolinera.rotulo, coordinate: gasolinera.coordinate) {
+                            BrandBadge(brand: brand, size: 40, cornerRadius: 11)
+                                .shadow(color: .black.opacity(0.3), radius: 3, y: 2)
+                        }
+                    } else {
+                        Marker(gasolinera.rotulo, systemImage: "fuelpump.fill", coordinate: gasolinera.coordinate)
+                            .tint(Color.accentColor)
+                    }
                 }
                 .frame(height: 180)
                 .listRowInsets(EdgeInsets())
 
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(gasolinera.rotulo)
-                        .font(.title.bold())
+                    HStack(spacing: 10) {
+                        if let brand = gasolinera.brand { BrandBadge(brand: brand, size: 44) }
+                        Text(gasolinera.rotulo)
+                            .font(.title.bold())
+                    }
                     Text(gasolinera.ubicacionCompleta)
                         .foregroundStyle(.secondary)
                         .textSelection(.enabled)

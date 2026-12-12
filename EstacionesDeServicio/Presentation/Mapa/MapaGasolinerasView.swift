@@ -27,7 +27,8 @@ struct MapaGasolinerasView: View {
                         if let station = cluster.single {
                             PricePin(price: cluster.minPrice, tier: cluster.tier,
                                      isCheapest: viewModel.cheapestIDs.contains(station.id),
-                                     isSelected: selected?.id == station.id)
+                                     isSelected: selected?.id == station.id,
+                                     brand: station.brand)
                         } else {
                             ClusterBubble(cluster: cluster)
                         }

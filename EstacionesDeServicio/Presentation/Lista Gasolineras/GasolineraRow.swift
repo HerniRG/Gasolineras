@@ -15,7 +15,8 @@ struct GasolineraRow: View {
 
         layout {
             VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 4) {
+                HStack(spacing: 6) {
+                    if let brand = gasolinera.brand { BrandBadge(brand: brand, size: 28) }
                     Text(gasolinera.rotulo)
                         .font(.headline)
                         .lineLimit(1)
@@ -73,6 +74,12 @@ struct GasolineraRow: View {
                     Text("Sin \(viewModel.selectedFuelType.displayName)")
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                    // Es otro combustible (en Repsol, el Nexa), no un Premium; solo se enseña su precio como alternativa
+                    if viewModel.selectedFuelType == .gasoleoPremium, let renewable = gasolinera.precioDieselRenovable {
+                        Text("Diésel Renovable: \(Format.price(renewable))")
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(.secondary)
+                    }
                 }
             }
             .layoutPriority(1)

@@ -621,7 +621,10 @@ struct RouteView: View {
     private func row(_ stop: RouteStop, warnsReach: Bool = true) -> some View {
         HStack(alignment: .top) {
             VStack(alignment: .leading, spacing: 3) {
-                Text(stop.station.rotulo).font(.headline).lineLimit(1)
+                HStack(spacing: 6) {
+                    if let brand = stop.station.brand { BrandBadge(brand: brand, size: 26) }
+                    Text(stop.station.rotulo).font(.headline).lineLimit(1)
+                }
                 Text(stop.station.localidadLegible).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
                 Text(routeNote(stop))
                     .font(.caption)

@@ -933,3 +933,25 @@ final class RouteModelTests: XCTestCase {
         }
     }
 }
+
+final class BrandTests: XCTestCase {
+    func testRecognisesBrandInMessyNames() {
+        let cases: [(String, String?)] = [
+            ("REPSOL", "repsol"), ("ELIZATXO-REPSOL", "repsol"), ("ESTACION DE SERVICIO REPSOL ** CASI **", "repsol"),
+            ("CEPSA-MOEVE", "cepsa"), ("MOEVE - PARKING LA REDONDA", "moeve"), ("CAMPIEZO -AVIA", "avia"),
+            ("GALP&GO", "galp"), ("DISA_SHELL", "shell"), ("BP OIL ESPAÑA", "bp"), ("\"BP\"", "bp"),
+            ("Q8 EASY", "q8"), ("DISA VARADERO", "disa"),
+            ("REPSOL BUTANO", nil), ("BPOLIS", nil), ("TENIS CLUB", nil), ("GASOLINERA LOCAL", nil),
+        ]
+        for (name, id) in cases {
+            XCTAssertEqual(Brand.from(rotulo: name)?.id, id, name)
+        }
+    }
+
+    func testEveryBrandHasItsLogoInTheCatalog() {
+        for id in ["alcampo", "avia", "ballenoil", "bonarea", "bp", "campsa", "carrefour", "cepsa", "disa", "eni", "eroski",
+                   "esclatoil", "galp", "moeve", "petronor", "petroprix", "plenergy", "q8", "repsol", "shell", "tamoil"] {
+            XCTAssertNotNil(UIImage(named: "brand-\(id)"), "Falta el logo de \(id)")
+        }
+    }
+}
