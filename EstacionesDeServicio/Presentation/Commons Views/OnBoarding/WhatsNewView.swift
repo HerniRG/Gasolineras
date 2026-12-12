@@ -19,8 +19,6 @@ struct WhatsNewView: View {
                         .padding(.bottom, 6)
                     FeatureRow(icon: "tag.fill", color: .teal, title: "Reconoce tu marca",
                                text: "Repsol, Shell, BP, Moeve, Galp y muchas más con su logo en el mapa, la lista, la ficha y la ruta.")
-                    FeatureRow(icon: "leaf.fill", color: .green, title: "Diésel Renovable en la lista",
-                               text: "Si una gasolinera no tiene Gasóleo Premium pero sí Diésel Renovable, ves su precio debajo.")
                 }
                 .padding(.horizontal)
             }

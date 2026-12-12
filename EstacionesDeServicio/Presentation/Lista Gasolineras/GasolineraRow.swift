@@ -74,12 +74,6 @@ struct GasolineraRow: View {
                     Text("Sin \(viewModel.selectedFuelType.displayName)")
                         .font(.caption)
                         .foregroundStyle(.secondary)
-                    // Es otro combustible (en Repsol, el Nexa), no un Premium; solo se enseña su precio como alternativa
-                    if viewModel.selectedFuelType == .gasoleoPremium, let renewable = gasolinera.precioDieselRenovable {
-                        Text("Diésel Renovable: \(Format.price(renewable))")
-                            .font(.caption.weight(.medium))
-                            .foregroundStyle(.secondary)
-                    }
                 }
             }
             .layoutPriority(1)
