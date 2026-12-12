@@ -2,7 +2,7 @@ import SwiftUI
 
 /// Novedades para quien ya tenía la app instalada
 struct WhatsNewView: View {
-    static let version = "1.4"
+    static let version = "1.5"
     static let seenKey = "whatsNewSeen"
 
     @Environment(\.dismiss) private var dismiss
@@ -17,14 +17,10 @@ struct WhatsNewView: View {
                         .multilineTextAlignment(.center)
                         .padding(.top, 20)
                         .padding(.bottom, 6)
-                    FeatureRow(icon: "fuelpump.fill", color: .teal, title: "El viaje entero de un toque",
-                               text: "Usa todas las paradas recomendadas a la vez, o cambia una y la app completa las que falten.")
-                    FeatureRow(icon: "arrow.up.circle.fill", color: .orange, title: "Sin salirte de la ruta",
-                               text: "Las paradas que te propone se comprueban por carretera: nada de dar la vuelta ni salir de la autovía.")
-                    FeatureRow(icon: "bookmark.fill", color: .purple, title: "Tu viaje te espera",
-                               text: "Si la app se cierra, la ruta y tus paradas siguen ahí durante un día.")
-                    FeatureRow(icon: "arrow.triangle.turn.up.right.diamond.fill", color: .indigo, title: "Navega sin quedarte corto",
-                               text: "Si vas a una gasolinera a la que no llegas, antes te lleva a repostar.")
+                    FeatureRow(icon: "tag.fill", color: .teal, title: "Reconoce tu marca",
+                               text: "Repsol, Shell, BP, Moeve, Galp y muchas más con su logo en el mapa, la lista, la ficha y la ruta.")
+                    FeatureRow(icon: "leaf.fill", color: .green, title: "Diésel Renovable en la lista",
+                               text: "Si una gasolinera no tiene Gasóleo Premium pero sí Diésel Renovable, ves su precio debajo.")
                 }
                 .padding(.horizontal)
             }
