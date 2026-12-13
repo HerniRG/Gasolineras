@@ -19,7 +19,8 @@ struct TripTrackingRow: View {
                         .font(.subheadline.weight(.semibold))
                 }
                 .disabled(stops.isEmpty)
-                Text("Verás la próxima parada y los km que faltan en la pantalla de bloqueo mientras navegas con tu aplicación. Usa la ubicación en segundo plano.")
+                Text(stops.isEmpty ? "Disponible cuando haya una parada en la ruta."
+                     : "Muestra la próxima parada en la pantalla de bloqueo. Usa tu ubicación durante el viaje.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }

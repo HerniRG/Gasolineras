@@ -157,12 +157,13 @@ struct RouteMap: View {
 
 /// Selector de tramos bajo el mapa
 struct StretchBar: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let stretches: [RouteStretch]
     @Binding var selected: Int?
 
     var body: some View {
         ScrollViewReader { proxy in
-        ScrollView(.horizontal, showsIndicators: false) {
+        ScrollView(.horizontal) {
             HStack(spacing: 8) {
                 chip(id: nil, title: "Toda", price: "la ruta", color: .accentColor)
                 ForEach(stretches) { stretch in
@@ -174,7 +175,7 @@ struct StretchBar: View {
             .padding(.vertical, 8)
         }
         .onAppear { proxy.scrollTo(selected ?? -1) }
-        .onChange(of: selected) { withAnimation { proxy.scrollTo(selected ?? -1, anchor: .center) } }
+        .onChange(of: selected) { withAnimation(reduceMotion ? nil : .default) { proxy.scrollTo(selected ?? -1, anchor: .center) } }
         }
     }
 
@@ -187,18 +188,21 @@ struct StretchBar: View {
                     if id != nil {
                         Circle().fill(isSelected ? Color.white : color).frame(width: 8, height: 8)
                     }
-                    Text(title).font(.caption2)
+                    Text(title).font(.caption)
                 }
                 Text(price).font(.subheadline.weight(.semibold).monospacedDigit())
             }
             .foregroundStyle(isSelected ? Color.white : Color.primary)
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
+            .frame(minHeight: 44)
             .background(isSelected ? color : Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 12))
         }
         // Dentro de una lista, así cada botón responde solo a su propio toque
         .buttonStyle(.borderless)
         .id(id ?? -1)
+        .accessibilityLabel(id == nil ? "Toda la ruta" : title)
+        .accessibilityValue(id == nil ? "" : (price == "—" ? "Sin precios" : "Desde \(price)"))
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }

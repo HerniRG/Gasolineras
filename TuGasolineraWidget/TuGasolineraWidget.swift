@@ -86,12 +86,14 @@ struct StationsWidgetView: View {
                             .font(.caption.bold().monospacedDigit())
                             .minimumScaleFactor(0.6)
                     }
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("\(first.name), \(entry.fuel ?? snapshot.fuel), \(displayPrice(first.price, snapshot: snapshot))")
                 case .accessoryInline:
-                    Text("\(first.name) \(Format.price(first.price))")
+                    Text("\(first.name) \(displayPrice(first.price, snapshot: snapshot))")
                 case .accessoryRectangular:
                     VStack(alignment: .leading) {
                         Text(first.name).font(.headline).lineLimit(1)
-                        Text(Format.price(first.price)).font(.title3.bold())
+                        Text(displayPrice(first.price, snapshot: snapshot)).font(.title3.bold())
                         Text(entry.fuel ?? snapshot.fuel).font(.caption2)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -103,7 +105,7 @@ struct StationsWidgetView: View {
                                 HStack {
                                     Text(station.name).font(.subheadline).lineLimit(1)
                                     Spacer()
-                                    Text(Format.price(station.price)).font(.subheadline.bold().monospacedDigit())
+                                    Text(displayPrice(station.price, snapshot: snapshot)).font(.subheadline.bold().monospacedDigit())
                                 }
                                 .foregroundStyle(Color.primary)
                             }
@@ -114,7 +116,7 @@ struct StationsWidgetView: View {
                     VStack(alignment: .leading, spacing: 4) {
                         header(snapshot)
                         Spacer(minLength: 0)
-                        Text(Format.price(first.price)).font(.title.bold().monospacedDigit()).minimumScaleFactor(0.7)
+                        Text(displayPrice(first.price, snapshot: snapshot)).font(.title.bold().monospacedDigit()).minimumScaleFactor(0.7)
                         Text(first.name).font(.subheadline.weight(.semibold)).lineLimit(1)
                         Text(first.distance.map { "\(Format.distance($0)) · \(first.town)" } ?? first.town)
                             .font(.caption2).foregroundStyle(.secondary).lineLimit(1)
@@ -124,9 +126,9 @@ struct StationsWidgetView: View {
             } else {
                 VStack(spacing: 6) {
                     if showsFavorites {
-                        Image(systemName: "heart")
+                        Image(systemName: "heart").accessibilityHidden(true)
                     } else {
-                        MDIcon(name: "gas-station", size: 24)
+                        MDIcon(name: "gas-station", size: 24).accessibilityHidden(true)
                     }
                     Text(emptyText)
                         .font(.caption)
@@ -144,6 +146,11 @@ struct StationsWidgetView: View {
             return showsFavorites ? "Sin favoritas con \(fuel)" : "Sin precios de \(fuel) cerca. Abre la app."
         }
         return showsFavorites ? "Guarda una favorita en la app" : "Abre la app para ver precios"
+    }
+
+    private func displayPrice(_ price: Double, snapshot: WidgetSnapshot) -> String {
+        guard let fuel = FuelType(rawValue: entry.fuel ?? snapshot.fuel) else { return Format.price(price) }
+        return Format.unitPrice(price, fuel: fuel)
     }
 
     private func header(_ snapshot: WidgetSnapshot) -> some View {

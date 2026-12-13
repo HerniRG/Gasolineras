@@ -34,8 +34,10 @@ struct TripLiveActivity: Widget {
             } compactLeading: {
                 MDIcon(name: "gas-station", size: 14)
             } compactTrailing: {
-                Text(state.metersToStop.map(Format.distance) ?? Format.distance(state.metersLeft))
+                let distance = state.metersToStop.map(Format.distance) ?? Format.distance(state.metersLeft)
+                Text(distance)
                     .font(.caption.monospacedDigit())
+                    .accessibilityLabel(state.metersToStop == nil ? "\(distance) al destino" : "\(distance) a la próxima parada")
             } minimal: {
                 MDIcon(name: "gas-station", size: 14)
             }
@@ -58,16 +60,18 @@ private struct LockScreenTripView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .firstTextBaseline) {
-                MDIcon(name: "gas-station", size: 18)
+                MDIcon(name: "gas-station", size: 18).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(state.stopName ?? "Sin más paradas").font(.headline).lineLimit(1)
+                    Text(state.stopName ?? "Sin más paradas").font(.headline).lineLimit(2)
                     if let town = state.stopTown {
                         Text(town).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                     }
                 }
                 Spacer()
                 if let price = state.stopPrice {
-                    Text(Format.price(price)).font(.title3.bold().monospacedDigit())
+                    let fuel = FuelType(rawValue: attributes.fuel) ?? FuelType.allCases.first { $0.displayName == attributes.fuel }
+                    Text(fuel.map { Format.unitPrice(price, fuel: $0) } ?? Format.price(price))
+                        .font(.title3.bold().monospacedDigit())
                 }
             }
             Text(summary(state, destination: attributes.destination))

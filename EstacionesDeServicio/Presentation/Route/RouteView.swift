@@ -85,10 +85,6 @@ struct RouteView: View {
                 Button("Borrar ruta", role: .destructive) { reset() }
             }
         }
-        fuelLevelSection
-        Section {
-            options
-        }
         Section {
             Button {
                 focus = nil
@@ -104,23 +100,37 @@ struct RouteView: View {
             .listRowInsets(EdgeInsets())
             .listRowBackground(Color.clear)
         }
+
+        Section {
+            DisclosureGroup {
+                tripOptions
+            } label: {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Opciones del viaje")
+                    Text(tripSettings)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .accessibilityElement(children: .combine)
+            }
+        }
     }
 
-    /// Opcional: con este dato se señala dónde parar
-    private var fuelLevelSection: some View {
-        Section {
+    private var tripOptions: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            options
+            Text("¿Cuánto llevas en el depósito?").font(.subheadline)
             fuelLevelPicker
-        } header: {
-            Text("¿Cuánto llevas en el depósito?")
-        } footer: {
             if let range = currentRange {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Unos \(Int(range / 1000)) km con \(viewModel.fuelTankLiters.formatted()) L de depósito y \(viewModel.consumption.formatted()) L/100 km.")
-                    Button("Quitar este dato") { model.fuelLevel = nil }
-                        .buttonStyle(.borderless)
-                }
+                Text("Autonomía aproximada: \(Int(range / 1000)) km.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Button("Quitar este dato") { model.fuelLevel = nil }
+                    .buttonStyle(.borderless)
             } else {
-                Text("Opcional. Márcalo y te diremos hasta dónde llegas y dónde parar.")
+                Text("Opcional. Sirve para calcular dónde parar.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
         }
     }
@@ -164,17 +174,16 @@ struct RouteView: View {
                 model.tracker.start(path: model.path, stops: trackedStops, destination: destination.name,
                                     fuel: viewModel.selectedFuelType.displayName)
             }
-            DisclosureGroup(tripSettings) {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("¿Cuánto llevas en el depósito?").font(.subheadline)
-                    fuelLevelPicker
-                    if model.fuelLevel != nil {
-                        Button("Quitar este dato") { model.fuelLevel = nil }
-                            .buttonStyle(.borderless)
-                            .font(.caption)
-                    }
+            DisclosureGroup {
+                tripOptions
+            } label: {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Opciones del viaje")
+                    Text(tripSettings)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
-                options
+                .accessibilityElement(children: .combine)
             }
             .font(.subheadline)
         }
@@ -262,29 +271,11 @@ struct RouteView: View {
         let plan = fuelPlan
         let selected = stretches.first { $0.id == model.selectedStretch }
 
-        Section {
-            map(stretches, plan: plan, selected: $model.selectedStretch)
-                .frame(height: 320)
-                .overlay(alignment: .topTrailing) {
-                    Button { showsFullMap = true } label: {
-                        Image(systemName: "arrow.up.left.and.arrow.down.right")
-                            .padding(9)
-                            .background(.regularMaterial, in: Circle())
-                    }
-                    .buttonStyle(.borderless)
-                    .padding(8)
-                    .accessibilityLabel("Ampliar el mapa")
-                }
-                .listRowInsets(EdgeInsets())
-            if stretches.count > 1 {
-                StretchBar(stretches: stretches, selected: $model.selectedStretch)
-                    .listRowInsets(EdgeInsets())
-            }
-        }
 
         if model.onRouteStops.isEmpty {
             Text("No hay gasolineras con ese combustible en tu camino.")
                 .foregroundStyle(.secondary)
+            routeMapSection(stretches, plan: plan)
         } else if let selected {
             myStopsSection
             Section("La mejor entre el km \(Int(selected.start / 1000)) y el \(Int(selected.end / 1000))") {
@@ -298,6 +289,7 @@ struct RouteView: View {
                     Text("No hay gasolineras en este tramo.").foregroundStyle(.secondary)
                 }
             }
+            routeMapSection(stretches, plan: plan)
             list(model.onRouteStops.filter { $0.along >= selected.start && $0.along <= selected.end }, title: "En este tramo")
         } else {
             // Con paradas propias la recomendación solo competiría con ellas
@@ -307,7 +299,30 @@ struct RouteView: View {
                 myStopsSection
                 missingStopsSection(plan)
             }
+            routeMapSection(stretches, plan: plan)
             list(model.onRouteStops, title: "En la ruta")
+        }
+    }
+
+    private func routeMapSection(_ stretches: [RouteStretch], plan: FuelPlan?) -> some View {
+        Section {
+            map(stretches, plan: plan, selected: $model.selectedStretch)
+                .frame(height: 320)
+                .overlay(alignment: .topTrailing) {
+                    Button { showsFullMap = true } label: {
+                        Image(systemName: "arrow.up.left.and.arrow.down.right")
+                            .frame(width: 44, height: 44)
+                            .background(.regularMaterial, in: Circle())
+                    }
+                    .buttonStyle(.borderless)
+                    .padding(8)
+                    .accessibilityLabel("Ampliar el mapa")
+                }
+                .listRowInsets(EdgeInsets())
+            if stretches.count > 1 {
+                StretchBar(stretches: stretches, selected: $model.selectedStretch)
+                    .listRowInsets(EdgeInsets())
+            }
         }
     }
 
@@ -639,7 +654,7 @@ struct RouteView: View {
             }
             Spacer()
             VStack(alignment: .trailing, spacing: 3) {
-                Text(Format.price(stop.price)).font(.title3.bold().monospacedDigit())
+                Text(Format.unitPrice(stop.price, fuel: viewModel.selectedFuelType)).font(.title3.bold().monospacedDigit())
                 Text("≈ \(Format.euros(cost(stop)))").font(.caption).foregroundStyle(.secondary)
             }
         }
@@ -677,6 +692,7 @@ struct RouteView: View {
             Image(systemName: field == .origin ? "circle.circle" : "flag.checkered")
                 .foregroundStyle(.secondary)
             TextField(prompt, text: text)
+                .accessibilityLabel(field == .origin ? "Origen" : "Destino")
                 .focused($focus, equals: field)
                 .autocorrectionDisabled()
                 .onChange(of: text.wrappedValue) { _, value in
@@ -695,7 +711,7 @@ struct RouteView: View {
                     Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
                 }
                 .buttonStyle(.borderless)
-                .accessibilityLabel("Borrar")
+                .accessibilityLabel(field == .origin ? "Borrar origen" : "Borrar destino")
             }
         }
     }
