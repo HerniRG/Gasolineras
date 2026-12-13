@@ -170,7 +170,8 @@ final class GasolinerasViewModel: NSObject, ObservableObject, @preconcurrency CL
     }
 
     func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
-        // Los datos siguen disponibles; CoreLocation vuelve a intentarlo por su cuenta
+        // Core Location sigue buscando una posición cuando todavía no tiene una.
+        if (error as? CLError)?.code == .locationUnknown { return }
         debugPrint("Error de localización: \(error.localizedDescription)")
     }
 
