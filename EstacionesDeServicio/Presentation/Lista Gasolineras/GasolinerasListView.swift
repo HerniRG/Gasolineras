@@ -2,6 +2,7 @@ import SwiftUI
 
 struct GasolinerasListView: View {
     @EnvironmentObject var viewModel: GasolinerasViewModel
+    let onFavoriteSaved: (String) -> Void
 
     var body: some View {
         if viewModel.referenceLocation == nil && !viewModel.showOnlyFavorites {
@@ -42,6 +43,9 @@ struct GasolinerasListView: View {
                 .swipeActions {
                     Button {
                         viewModel.toggleFavorite(gasolinera)
+                        if viewModel.favoriteIDs.contains(gasolinera.id) {
+                            onFavoriteSaved(gasolinera.id)
+                        }
                     } label: {
                         Label(viewModel.favoriteIDs.contains(gasolinera.id) ? "Quitar" : "Favorita",
                               systemImage: viewModel.favoriteIDs.contains(gasolinera.id) ? "heart.slash" : "heart")

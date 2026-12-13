@@ -1,7 +1,13 @@
 import SwiftUI
+import StoreKit
 
 struct GasolinerasView: View {
     @EnvironmentObject var viewModel: GasolinerasViewModel
+    @Environment(\.requestReview) private var requestReview
+    @Environment(\.scenePhase) private var scenePhase
+    @AppStorage("reviewFirstListUse") private var reviewFirstListUse = 0.0
+    @AppStorage("reviewLastRequest") private var reviewLastRequest = 0.0
+    @State private var reviewCandidate: String?
     @State private var selectedTab: AppSection = .list
     @State private var isShowingPreferences = false
     @State private var isNavigatingToSearch = false
@@ -11,6 +17,7 @@ struct GasolinerasView: View {
 
     var body: some View {
         content
+            .task(id: reviewCandidate) { await requestReviewAfterSavingFavorite() }
             .sheet(isPresented: $isShowingPreferences) {
                 PreferencesView()
                     .environmentObject(viewModel)
@@ -41,8 +48,13 @@ struct GasolinerasView: View {
         } else {
             TabView(selection: $selectedTab) {
                 screen {
-                    GasolinerasListView()
+                    GasolinerasListView(onFavoriteSaved: { reviewCandidate = $0 })
                         .safeAreaInset(edge: .top, spacing: 0) { FilterControlsView(showsListOptions: true) }
+                        .onAppear {
+                            if reviewFirstListUse == 0 {
+                                reviewFirstListUse = Date().timeIntervalSince1970
+                            }
+                        }
                 }
                 .tabItem { Label("Lista", systemImage: "list.bullet") }
                 .tag(AppSection.list)
@@ -60,6 +72,29 @@ struct GasolinerasView: View {
             }
             .sensoryFeedback(.selection, trigger: selectedTab)
         }
+    }
+
+    private func requestReviewAfterSavingFavorite() async {
+        guard let stationID = reviewCandidate else { return }
+        defer { if reviewCandidate == stationID { reviewCandidate = nil } }
+
+        let day: TimeInterval = 24 * 60 * 60
+        let now = Date().timeIntervalSince1970
+        guard reviewFirstListUse > 0, now - reviewFirstListUse >= 7 * day,
+              reviewLastRequest == 0 || now - reviewLastRequest >= 120 * day else { return }
+
+        // Deja que termine la animación al guardar y comprueba que la lista sigue visible.
+        do {
+            try await Task.sleep(for: .seconds(1))
+        } catch {
+            return
+        }
+        guard !Task.isCancelled, scenePhase == .active, selectedTab == .list,
+              !isShowingPreferences, !isNavigatingToSearch, viewModel.linkedStation == nil,
+              viewModel.favoriteIDs.contains(stationID) else { return }
+
+        reviewLastRequest = Date().timeIntervalSince1970
+        requestReview()
     }
 
     /// Cada pestaña navega por su cuenta y comparte la cabecera

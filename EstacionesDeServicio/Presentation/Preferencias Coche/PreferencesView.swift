@@ -3,6 +3,7 @@ import SwiftUI
 struct PreferencesView: View {
     @EnvironmentObject var viewModel: GasolinerasViewModel
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.openURL) private var openURL
     @State private var showsWhatsNew = false
     @State private var confirmsWelcome = false
     @AppStorage("onboardingCompleted") private var onboardingCompleted = false
@@ -39,6 +40,9 @@ struct PreferencesView: View {
                 }
 
                 Section("Ayuda") {
+                    Button(action: openAppStoreReview) {
+                        Label("Valorar Tu Gasolinera", systemImage: "star")
+                    }
                     Button("Ver las novedades") { showsWhatsNew = true }
                     Button("Repetir la bienvenida") { confirmsWelcome = true }
                     Button("Permisos de la app en Ajustes del iPhone") { viewModel.openSettings() }
@@ -62,6 +66,18 @@ struct PreferencesView: View {
                 Text("Tus favoritas y ajustes se conservan.")
             }
         }
+    }
+
+    private func openAppStoreReview() {
+        guard let productPage = URL(string: "https://apps.apple.com/es/app/tu-gasolinera/id6740055324") else { return }
+        #if targetEnvironment(simulator)
+        openURL(productPage)
+        #else
+        guard let reviewURL = URL(string: "itms-apps://apps.apple.com/app/id6740055324?action=write-review") else { return }
+        openURL(reviewURL) { accepted in
+            if !accepted { openURL(productPage) }
+        }
+        #endif
     }
 
     private func link<Destination: View>(_ title: String, icon: String, color: Color, value: String = "",
