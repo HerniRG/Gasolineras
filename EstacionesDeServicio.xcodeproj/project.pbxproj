@@ -7,7 +7,6 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
-		6642304C2D414730009E2DBD /* FirebaseCrashlytics in Frameworks */ = {isa = PBXBuildFile; productRef = 6642304B2D414730009E2DBD /* FirebaseCrashlytics */; };
 		66A8E72A2D2FDE250037CB92 /* Lottie in Frameworks */ = {isa = PBXBuildFile; productRef = 66A8E7292D2FDE250037CB92 /* Lottie */; };
 		BB100000000000000000000E /* TuGasolineraWidget.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = BB1000000000000000000003 /* TuGasolineraWidget.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
@@ -100,7 +99,6 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				6642304C2D414730009E2DBD /* FirebaseCrashlytics in Frameworks */,
 				66A8E72A2D2FDE250037CB92 /* Lottie in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -167,7 +165,6 @@
 			name = EstacionesDeServicio;
 			packageProductDependencies = (
 				66A8E7292D2FDE250037CB92 /* Lottie */,
-				6642304B2D414730009E2DBD /* FirebaseCrashlytics */,
 			);
 			productName = EstacionesDeServicio;
 			productReference = 6611A65D2CFE07D00088E504 /* EstacionesDeServicio.app */;
@@ -243,7 +240,6 @@
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
 				66A8E7282D2FDE250037CB92 /* XCRemoteSwiftPackageReference "lottie-ios" */,
-				664230482D414730009E2DBD /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 6611A65E2CFE07D00088E504 /* Products */;
@@ -631,14 +627,6 @@
 /* End XCConfigurationList section */
 
 /* Begin XCRemoteSwiftPackageReference section */
-		664230482D414730009E2DBD /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */ = {
-			isa = XCRemoteSwiftPackageReference;
-			repositoryURL = "https://github.com/firebase/firebase-ios-sdk";
-			requirement = {
-				kind = upToNextMajorVersion;
-				minimumVersion = 11.7.0;
-			};
-		};
 		66A8E7282D2FDE250037CB92 /* XCRemoteSwiftPackageReference "lottie-ios" */ = {
 			isa = XCRemoteSwiftPackageReference;
 			repositoryURL = "https://github.com/airbnb/lottie-ios";
@@ -650,11 +638,6 @@
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
-		6642304B2D414730009E2DBD /* FirebaseCrashlytics */ = {
-			isa = XCSwiftPackageProductDependency;
-			package = 664230482D414730009E2DBD /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
-			productName = FirebaseCrashlytics;
-		};
 		66A8E7292D2FDE250037CB92 /* Lottie */ = {
 			isa = XCSwiftPackageProductDependency;
 			package = 66A8E7282D2FDE250037CB92 /* XCRemoteSwiftPackageReference "lottie-ios" */;
