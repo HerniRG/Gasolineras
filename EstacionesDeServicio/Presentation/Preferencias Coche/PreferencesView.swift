@@ -12,15 +12,15 @@ struct PreferencesView: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section {
+                Section("Preferencias") {
                     link("Mi vehículo", icon: "car.fill", color: .blue,
-                         value: viewModel.selectedFuelType.rawValue) { VehicleSettingsView() }
+                         value: viewModel.selectedFuelType.displayName) { VehicleSettingsView() }
                     link("Búsqueda", icon: "scope", color: .indigo,
                          value: "\(Int(viewModel.radius)) km") { SearchSettingsView() }
                     link("Ruta y navegación", icon: "point.topleft.down.to.point.bottomright.curvepath", color: .teal) { RouteSettingsView() }
                 }
 
-                Section {
+                Section("Favoritas y avisos") {
                     link("Favoritas", icon: "heart.fill", color: .pink,
                          value: "\(viewModel.favoriteIDs.count)") { FavoritesSettingsView() }
                     link("Avisos de bajada", icon: "bell.fill", color: .orange,
@@ -32,7 +32,15 @@ struct PreferencesView: View {
                     if let updated = viewModel.lastUpdated {
                         LabeledContent("Última actualización", value: updated.formatted(date: .abbreviated, time: .shortened))
                     }
-                    Button("Actualizar precios ahora") { Task { await viewModel.refresh() } }
+                    Button {
+                        Task { await viewModel.refresh() }
+                    } label: {
+                        if viewModel.isRefreshing {
+                            ProgressView("Actualizando precios…")
+                        } else {
+                            Label("Actualizar precios", systemImage: "arrow.clockwise")
+                        }
+                    }
                         .disabled(viewModel.isRefreshing)
                     Text("Fuente: Ministerio para la Transición Ecológica y el Reto Demográfico.")
                         .font(.footnote)
@@ -84,7 +92,7 @@ struct PreferencesView: View {
                                          @ViewBuilder destination: () -> Destination) -> some View {
         NavigationLink(destination: destination()) {
             LabeledContent {
-                Text(value).lineLimit(1)
+                if !value.isEmpty { Text(value) }
             } label: {
                 Label {
                     Text(title)

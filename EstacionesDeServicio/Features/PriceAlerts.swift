@@ -45,13 +45,18 @@ enum PriceAlerts {
     }
 
     /// Permite comprobar que las notificaciones llegan
-    static func sendTest() async {
+    static func sendTest() async -> Bool {
         let content = UNMutableNotificationContent()
         content.title = "Aviso de prueba"
         content.body = "Así te avisaremos cuando baje el precio de una favorita."
         content.sound = .default
-        try? await UNUserNotificationCenter.current().add(
-            UNNotificationRequest(identifier: "prueba", content: content, trigger: nil))
+        do {
+            try await UNUserNotificationCenter.current().add(
+                UNNotificationRequest(identifier: "prueba", content: content, trigger: nil))
+            return true
+        } catch {
+            return false
+        }
     }
 
     /// Consulta los precios actuales de las favoritas y notifica las bajadas

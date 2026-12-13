@@ -13,9 +13,10 @@ struct VehicleSettingsView: View {
 
     var body: some View {
         Form {
-            Section("Combustible habitual") {
-                FuelSelectionGrid(selectedFuelType: $viewModel.selectedFuelType)
-                    .listRowInsets(EdgeInsets(top: 8, leading: 0, bottom: 8, trailing: 0))
+            Section {
+                Picker("Combustible habitual", selection: $viewModel.selectedFuelType) {
+                    ForEach(FuelType.allCases) { Text($0.displayName).tag($0) }
+                }
             }
 
             Section {
@@ -44,11 +45,11 @@ struct SearchSettingsView: View {
                     ForEach(FilterControlsView.radiusOptions, id: \.self) { Text("\(Int($0)) km").tag($0) }
                 }
                 Picker("Ordenar la lista por", selection: $viewModel.sortOption) {
-                    ForEach(SortOption.allCases) { Text($0.rawValue).tag($0) }
+                    ForEach(SortOption.allCases) { Text($0.displayName).tag($0) }
                 }
                 Toggle("Mostrar solo las abiertas", isOn: $viewModel.onlyOpen)
             } footer: {
-                Text("«Coste real» suma al llenado del depósito lo que cuesta desviarte hasta la gasolinera.")
+                Text("El coste con desvío incluye el llenado y el combustible que gastarías para ir a la gasolinera.")
             }
         }
         .navigationTitle("Búsqueda")
@@ -96,19 +97,7 @@ struct FavoritesSettingsView: View {
         List {
             ForEach(viewModel.favoriteStations) { station in
                 NavigationLink(destination: GasolineraDetailView(gasolinera: station)) {
-                    HStack {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(station.rotulo)
-                            Text(station.ubicacion)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .lineLimit(2)
-                        }
-                        Spacer()
-                        Text(station.price(for: viewModel.selectedFuelType).map(Format.price) ?? "—")
-                            .fontWeight(.semibold)
-                            .monospacedDigit()
-                    }
+                    GasolineraRow(gasolinera: station)
                 }
                 .swipeActions {
                     Button("Quitar", role: .destructive) { viewModel.toggleFavorite(station) }
@@ -131,12 +120,16 @@ struct AlertSettingsView: View {
     @AppStorage(PriceAlerts.enabledKey) private var enabled = false
     @AppStorage(PriceDrop.thresholdKey) private var threshold = PriceDrop.defaultThreshold
     @State private var denied = false
-    @State private var testSent = false
+    @State private var testResult: Bool?
+    @State private var isSendingTest = false
+    @State private var isChangingPermission = false
 
     var body: some View {
         Form {
             Section {
-                Toggle("Avisar si baja una favorita", isOn: Binding(get: { enabled }, set: setEnabled))
+                Toggle("Avisar si baja una favorita", isOn: Binding(get: { enabled && !denied }, set: setEnabled))
+                    .disabled(isChangingPermission || denied)
+                if isChangingPermission { ProgressView("Comprobando permiso…") }
                 if denied {
                     Button("Permite las notificaciones en Ajustes") { viewModel.openSettings() }
                 }
@@ -146,7 +139,7 @@ struct AlertSettingsView: View {
                      : "Se vigilan tus \(viewModel.favoriteIDs.count) favoritas con \(viewModel.selectedFuelType.displayName). iOS decide cuándo comprobar los precios, así que el aviso puede tardar horas.")
             }
 
-            if enabled {
+            if enabled && !denied {
                 Section {
                     Picker("Bajada mínima", selection: $threshold) {
                         Text("Cualquier bajada").tag(PriceDrop.defaultThreshold)
@@ -154,11 +147,21 @@ struct AlertSettingsView: View {
                         Text("2 céntimos").tag(0.02)
                         Text("5 céntimos").tag(0.05)
                     }
-                    Button(testSent ? "Aviso de prueba enviado" : "Enviar un aviso de prueba") {
+                    Button("Enviar un aviso de prueba") {
+                        isSendingTest = true
+                        testResult = nil
                         Task {
-                            await PriceAlerts.sendTest()
-                            testSent = true
+                            testResult = await PriceAlerts.sendTest()
+                            isSendingTest = false
                         }
+                    }
+                    .disabled(isSendingTest)
+                    if isSendingTest {
+                        ProgressView("Enviando aviso…")
+                    } else if let testResult {
+                        Label(testResult ? "Aviso de prueba enviado" : "No se pudo enviar el aviso",
+                              systemImage: testResult ? "checkmark.circle" : "exclamationmark.triangle")
+                            .foregroundStyle(.secondary)
                     }
                 }
             }
@@ -176,7 +179,13 @@ struct AlertSettingsView: View {
             PriceAlerts.disable()
             return
         }
-        Task { denied = await !PriceAlerts.enable() }
+        isChangingPermission = true
+        Task {
+            _ = await PriceAlerts.enable()
+            let status = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
+            denied = status == .denied
+            isChangingPermission = false
+        }
     }
 }
 
