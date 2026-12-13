@@ -15,6 +15,7 @@ struct Place: Equatable {
 @MainActor
 final class PlaceSearch: NSObject, ObservableObject, @preconcurrency MKLocalSearchCompleterDelegate {
     @Published private(set) var suggestions: [MKLocalSearchCompletion] = []
+    @Published private(set) var isSearching = false
     private let completer = MKLocalSearchCompleter()
 
     override init() {
@@ -26,11 +27,13 @@ final class PlaceSearch: NSObject, ObservableObject, @preconcurrency MKLocalSear
     }
 
     func update(_ query: String) {
-        if query.count < 3 {
-            completer.cancel()
-            suggestions = []
-        } else {
+        suggestions = []
+        isSearching = query.count >= 3
+        if isSearching {
+            if completer.queryFragment == query { completer.queryFragment = "" }
             completer.queryFragment = query
+        } else {
+            completer.cancel()
         }
     }
 
@@ -40,11 +43,14 @@ final class PlaceSearch: NSObject, ObservableObject, @preconcurrency MKLocalSear
     }
 
     func completerDidUpdateResults(_ completer: MKLocalSearchCompleter) {
+        guard isSearching else { return }
         suggestions = Array(completer.results.prefix(5))
+        isSearching = false
     }
 
     func completer(_ completer: MKLocalSearchCompleter, didFailWithError error: Error) {
         suggestions = []
+        isSearching = false
     }
 }
 

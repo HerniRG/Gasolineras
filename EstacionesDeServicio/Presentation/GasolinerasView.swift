@@ -10,7 +10,7 @@ struct GasolinerasView: View {
     @State private var reviewCandidate: String?
     @State private var selectedTab: AppSection = .list
     @State private var isShowingPreferences = false
-    @State private var isNavigatingToSearch = false
+    @Binding var isNavigatingToSearch: Bool
     @StateObject private var routeModel = RouteModel(defaults: .standard)
 
     enum AppSection { case list, map, route }
@@ -39,38 +39,61 @@ struct GasolinerasView: View {
             }
     }
 
-    @ViewBuilder
     private var content: some View {
-        if viewModel.isLoading {
-            screen { SkeletonLoadingView() }
-        } else if let error = viewModel.errorMessage {
-            screen { ErrorView(error: error, retryAction: viewModel.retryLoading) }
-        } else {
-            TabView(selection: $selectedTab) {
-                screen {
-                    GasolinerasListView(onFavoriteSaved: { reviewCandidate = $0 })
-                        .safeAreaInset(edge: .top, spacing: 0) { FilterControlsView(showsListOptions: true) }
+        TabView(selection: $selectedTab) {
+            screen {
+                stationContent {
+                    GasolinerasListView(onFavoriteSaved: { reviewCandidate = $0 },
+                                        onSearch: { isNavigatingToSearch = true })
                         .onAppear {
                             if reviewFirstListUse == 0 {
                                 reviewFirstListUse = Date().timeIntervalSince1970
                             }
                         }
+                } loading: {
+                    SkeletonLoadingView()
                 }
-                .tabItem { Label("Lista", systemImage: "list.bullet") }
-                .tag(AppSection.list)
-
-                screen {
-                    MapaGasolinerasView()
-                        .safeAreaInset(edge: .top, spacing: 0) { FilterControlsView(showsListOptions: false) }
-                }
-                .tabItem { Label("Mapa", systemImage: "map") }
-                .tag(AppSection.map)
-
-                screen { RouteView(model: routeModel) }
-                    .tabItem { Label("Ruta", systemImage: "point.topleft.down.to.point.bottomright.curvepath") }
-                    .tag(AppSection.route)
+                .safeAreaInset(edge: .top, spacing: 0) { FilterControlsView(showsListOptions: true) }
             }
-            .sensoryFeedback(.selection, trigger: selectedTab)
+            .tabItem { Label("Lista", systemImage: "list.bullet") }
+            .tag(AppSection.list)
+
+            screen {
+                stationContent {
+                    MapaGasolinerasView()
+                } loading: {
+                    ProgressView("Cargando el mapa…")
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+                .safeAreaInset(edge: .top, spacing: 0) { FilterControlsView(showsListOptions: false) }
+            }
+            .tabItem { Label("Mapa", systemImage: "map") }
+            .tag(AppSection.map)
+
+            screen {
+                stationContent {
+                    RouteView(model: routeModel)
+                } loading: {
+                    ProgressView("Cargando gasolineras…")
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+            }
+            .tabItem { Label("Ruta", systemImage: "point.topleft.down.to.point.bottomright.curvepath") }
+            .tag(AppSection.route)
+        }
+        .sensoryFeedback(.selection, trigger: selectedTab)
+    }
+
+    @ViewBuilder
+    private func stationContent<Ready: View, Loading: View>(
+        @ViewBuilder _ ready: () -> Ready, @ViewBuilder loading: () -> Loading
+    ) -> some View {
+        if viewModel.isLoading {
+            loading()
+        } else if let error = viewModel.errorMessage {
+            ErrorView(error: error, retryAction: viewModel.retryLoading)
+        } else {
+            ready()
         }
     }
 
@@ -109,6 +132,7 @@ struct GasolinerasView: View {
                                 .resizable()
                                 .scaledToFit()
                                 .frame(width: 28, height: 28)
+                                .accessibilityHidden(true)
                             Text("Tu Gasolinera")
                                 .font(.headline)
                         }

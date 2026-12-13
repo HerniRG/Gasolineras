@@ -3,6 +3,7 @@ import MapKit
 
 struct MapaGasolinerasView: View {
     @EnvironmentObject var viewModel: GasolinerasViewModel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var position: MapCameraPosition = .automatic
     @State private var visibleRegion: MKCoordinateRegion?
@@ -29,6 +30,10 @@ struct MapaGasolinerasView: View {
                                      isCheapest: viewModel.cheapestIDs.contains(station.id),
                                      isSelected: selected?.id == station.id,
                                      brand: station.brand)
+                                .frame(minWidth: 44, minHeight: 44, alignment: .bottom)
+                                .contentShape(Rectangle())
+                                .accessibilityLabel("\(station.rotulo), \(Format.unitPrice(cluster.minPrice, fuel: viewModel.selectedFuelType))")
+                                .accessibilityAddTraits(selected?.id == station.id ? .isSelected : [])
                         } else {
                             ClusterBubble(cluster: cluster)
                         }
@@ -37,8 +42,6 @@ struct MapaGasolinerasView: View {
                 }
             }
         }
-        // Deja visibles el logotipo y el aviso legal de Mapas sobre el panel inferior
-        .safeAreaPadding(.bottom, 84)
         .mapStyle(.standard(pointsOfInterest: .excludingAll))
         .mapControls {
             MapCompass()
@@ -49,14 +52,19 @@ struct MapaGasolinerasView: View {
             viewModel.lastMapRegion = context.region
             recluster()
         }
-        .overlay(alignment: .bottom) { bottomPanel }
+        .safeAreaInset(edge: .bottom, spacing: 0) { bottomPanel }
         .onAppear {
             pendingUserCenter = viewModel.lastMapRegion == nil && referenceRegion == nil
             let region = viewModel.lastMapRegion ?? referenceRegion ?? Self.spain
             position = .region(region)
         }
         .onChange(of: viewModel.selectedFuelType) { selected = nil }
-        .onChange(of: viewModel.dataRevision) { recluster() }
+        .onChange(of: viewModel.dataRevision) {
+            if let selected {
+                self.selected = viewModel.mapStations.first { $0.id == selected.id }
+            }
+            recluster()
+        }
         .onChange(of: viewModel.userLocation == nil) {
             if pendingUserCenter, let userRegion {
                 pendingUserCenter = false
@@ -103,13 +111,13 @@ struct MapaGasolinerasView: View {
             if let selected {
                 selectedCard(selected)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
-            } else if !viewModel.cheapestGasolineras.isEmpty {
+            } else if !viewModel.showOnlyFavorites && !viewModel.cheapestGasolineras.isEmpty {
                 cheapestButton
             }
         }
         .padding()
         .frame(maxWidth: .infinity, alignment: .trailing)
-        .animation(.spring(duration: 0.3), value: selected?.id)
+        .animation(reduceMotion ? nil : .spring(duration: 0.3), value: selected?.id)
     }
 
     private var cheapestButton: some View {
@@ -119,12 +127,12 @@ struct MapaGasolinerasView: View {
                     .font(.title2)
                     .foregroundStyle(Color.accentColor)
                 VStack(alignment: .leading) {
-                    Text("Más barata en \(Int(viewModel.radius)) km")
+                    Text(viewModel.place.map { "Más barata cerca de \($0.name)" } ?? "Más barata cerca de ti")
                         .font(.subheadline.weight(.semibold))
                     if let price = viewModel.cheapestGasolineras.first?.price(for: viewModel.selectedFuelType) {
                         Text(viewModel.cheapestGasolineras.count > 1
-                             ? "\(Format.price(price)) · \(viewModel.cheapestGasolineras.count) empatadas, primero la más cercana"
-                             : "\(Format.price(price)) · \(viewModel.filteredGasolineras.count) gasolineras")
+                             ? "\(Format.unitPrice(price, fuel: viewModel.selectedFuelType)) · \(viewModel.cheapestGasolineras.count) empatadas, primero la más cercana"
+                             : "\(Format.unitPrice(price, fuel: viewModel.selectedFuelType)) · Radio de \(Int(viewModel.radius)) km")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
@@ -163,18 +171,36 @@ struct MapaGasolinerasView: View {
     }
 
     private func stationSummary(_ station: Gasolinera) -> some View {
-        HStack(alignment: .top) {
-            NavigationLink(destination: GasolineraDetailView(gasolinera: station)) {
+        VStack(spacing: 8) {
+            HStack(alignment: .top, spacing: 4) {
                 GasolineraRow(gasolinera: station)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Button { selected = nil } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.title3)
+                        .foregroundStyle(.secondary)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .accessibilityLabel("Cerrar estación")
             }
-            .buttonStyle(.plain)
-            Button { selected = nil } label: {
-                Image(systemName: "xmark.circle.fill")
-                    .font(.title3)
-                    .foregroundStyle(.secondary)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 10) { stationActions(station) }
+                VStack(spacing: 8) { stationActions(station) }
             }
-            .accessibilityLabel("Cerrar")
+            .controlSize(.regular)
+            .buttonBorderShape(.capsule)
         }
+    }
+
+    @ViewBuilder
+    private func stationActions(_ station: Gasolinera) -> some View {
+        StationDirectionsButton(station: station, title: "Cómo llegar")
+            .buttonStyle(.borderedProminent)
+        NavigationLink(destination: GasolineraDetailView(gasolinera: station)) {
+            Text("Ver ficha")
+        }
+        .buttonStyle(.bordered)
     }
 
     private func tap(_ cluster: StationCluster) {

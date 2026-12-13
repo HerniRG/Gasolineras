@@ -2,24 +2,23 @@ import SwiftUI
 
 struct RootView: View {
     @AppStorage("onboardingCompleted") private var onboardingCompleted = false
-    @Namespace private var animationNamespace
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @EnvironmentObject var viewModel: GasolinerasViewModel
     @AppStorage(WhatsNewView.seenKey) private var whatsNewSeen = ""
     @State private var showsWhatsNew = false
+    @State private var showsSearch = false
     
     var body: some View {
         ZStack {
             if onboardingCompleted {
-                GasolinerasView()
-                    .matchedGeometryEffect(id: "transition", in: animationNamespace)
+                GasolinerasView(isNavigatingToSearch: $showsSearch)
                     .transition(.opacity)
             } else {
-                OnboardingView()
-                    .matchedGeometryEffect(id: "transition", in: animationNamespace)
+                OnboardingView { showsSearch = true }
                     .transition(.opacity)
             }
         }
-        .animation(.easeInOut(duration: 0.5), value: onboardingCompleted)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: onboardingCompleted)
         .onAppear {
             showsWhatsNew = onboardingCompleted && whatsNewSeen != WhatsNewView.version
         }

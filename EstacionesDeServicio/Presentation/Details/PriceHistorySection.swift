@@ -4,6 +4,7 @@ import Charts
 struct PriceHistorySection: View {
     let gasolinera: Gasolinera
     let fuel: FuelType
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     private enum State_ {
         case loading, failed
@@ -20,11 +21,11 @@ struct PriceHistorySection: View {
 
     var body: some View {
         Section {
-            Picker("Periodo", selection: $days) {
-                Text("7 días").tag(7)
-                Text("30 días").tag(30)
+            if typeSize.isAccessibilitySize {
+                periodPicker.pickerStyle(.menu)
+            } else {
+                periodPicker.pickerStyle(.segmented)
             }
-            .pickerStyle(.segmented)
 
             switch state {
             case .loading:
@@ -44,16 +45,25 @@ struct PriceHistorySection: View {
         .task(id: "\(fuel.rawValue)-\(attempt)") { await load() }
     }
 
-    private var waiting: some View {
-        VStack(spacing: 10) {
-            ProgressView()
-            Text("Consultando precios anteriores…").foregroundStyle(.secondary)
+    private var periodPicker: some View {
+        Picker("Periodo", selection: $days) {
+            Text("7 días").tag(7)
+            Text("30 días").tag(30)
         }
-        .frame(maxWidth: .infinity, minHeight: chartHeight + 40)
+    }
+
+    private var waiting: some View {
+        ProgressView("Consultando precios anteriores…")
+            .frame(maxWidth: .infinity, minHeight: chartHeight + 40)
     }
 
     private var retryButton: some View {
-        Button("No se pudo cargar. Reintentar") { attempt += 1 }
+        VStack(alignment: .leading, spacing: 4) {
+            Text("No se ha podido cargar el histórico.").foregroundStyle(.secondary)
+            Button("Reintentar") { attempt += 1 }
+                .buttonStyle(.borderless)
+                .frame(minHeight: 44)
+        }
     }
 
     @ViewBuilder
@@ -68,7 +78,8 @@ struct PriceHistorySection: View {
             let low = prices.min()!, high = prices.max()!
             let current = points.last!.price
 
-            Label(verdict(current - average), systemImage: current <= average ? "arrow.down.circle.fill" : "arrow.up.circle.fill")
+            Label(verdict(current - average), systemImage: abs(current - average) < 0.0005 ? "equal.circle.fill"
+                  : (current < average ? "arrow.down.circle.fill" : "arrow.up.circle.fill"))
                 .foregroundStyle(current <= average ? Color.accentColor : .red)
                 .font(.subheadline.weight(.semibold))
 
@@ -82,13 +93,13 @@ struct PriceHistorySection: View {
                     .foregroundStyle(.secondary)
             }
             .chartYScale(domain: (low - 0.01)...(high + 0.01))
-            .frame(height: chartHeight)
+            .frame(height: typeSize.isAccessibilitySize ? chartHeight + 80 : chartHeight)
             .padding(.vertical, 6)
-            .accessibilityLabel("Precio entre \(Format.price(low)) y \(Format.price(high))")
+            .accessibilityLabel("Precio entre \(Format.unitPrice(low, fuel: fuel)) y \(Format.unitPrice(high, fuel: fuel))")
 
-            LabeledContent("Mínimo", value: Format.price(low))
-            LabeledContent("Media", value: Format.price(average))
-            LabeledContent("Máximo", value: Format.price(high))
+            LabeledContent("Mínimo", value: Format.unitPrice(low, fuel: fuel))
+            LabeledContent("Media", value: Format.unitPrice(average, fuel: fuel))
+            LabeledContent("Máximo", value: Format.unitPrice(high, fuel: fuel))
         }
     }
 
@@ -98,8 +109,9 @@ struct PriceHistorySection: View {
     }
 
     private func verdict(_ difference: Double) -> String {
-        if abs(difference) < 0.0005 { return "Hoy está en su media de \(days) días" }
-        return "Hoy: \(Format.difference(difference)) de \(days) días"
+        if abs(difference) < 0.0005 { return "Último precio en la media de \(days) días" }
+        let relation = difference < 0 ? "por debajo" : "por encima"
+        return "Último precio \(relation) de su media de \(days) días"
     }
 
     /// Primero la última semana, que llega antes; después el resto del mes

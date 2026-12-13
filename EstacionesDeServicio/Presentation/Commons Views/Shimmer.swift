@@ -11,9 +11,16 @@ extension View {
 }
 
 struct Shimmer: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var move = false
 
     var body: some View {
+        if !reduceMotion {
+            gradient
+        }
+    }
+
+    private var gradient: some View {
         LinearGradient(gradient: Gradient(colors: [Color.clear, Color.white.opacity(0.6), Color.clear]),
                        startPoint: .leading, endPoint: .trailing)
             .rotationEffect(.degrees(30))

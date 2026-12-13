@@ -7,6 +7,13 @@ enum Format {
         value.formatted(.number.precision(.fractionLength(3)).locale(locale)) + " €"
     }
 
+    static func unitPrice(_ value: Double, fuel: FuelType) -> String {
+        switch fuel {
+        case .gnc, .gnl, .hidrogeno: return price(value) + "/kg"
+        default: return price(value) + "/L"
+        }
+    }
+
     static func euros(_ value: Double) -> String {
         value.formatted(.number.precision(.fractionLength(2)).locale(locale)) + " €"
     }
@@ -23,10 +30,10 @@ enum Format {
         return "\(minutes / 60) h \(String(format: "%02d", minutes % 60)) min"
     }
 
-    static func difference(_ value: Double) -> String {
+    static func difference(_ value: Double, fuel: FuelType) -> String {
         if abs(value) < 0.0005 { return "En la media" }
-        let amount = abs(value).formatted(.number.precision(.fractionLength(3)).locale(locale))
-        return value < 0 ? "\(amount) €/L bajo la media" : "\(amount) €/L sobre la media"
+        let amount = unitPrice(abs(value), fuel: fuel)
+        return value < 0 ? "\(amount) bajo la media" : "\(amount) sobre la media"
     }
 
     private static let particles: Set<String> = ["de", "del", "la", "las", "los", "el", "y", "e", "a", "al", "en", "con"]

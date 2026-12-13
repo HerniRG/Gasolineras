@@ -70,7 +70,6 @@ final class GasolinerasViewModel: NSObject, ObservableObject, @preconcurrency CL
     @Published private(set) var filteredGasolineras: [Gasolinera] = []
     @Published private(set) var cheapestGasolineras: [Gasolinera] = []
     @Published private(set) var cheapestIDs: Set<String> = []
-    @Published private(set) var averagePrice: Double?
     @Published private(set) var lastUpdated: Date?
     @Published private(set) var isLoading = true
     @Published private(set) var isRefreshing = false
@@ -275,12 +274,10 @@ final class GasolinerasViewModel: NSObject, ObservableObject, @preconcurrency CL
         if onlyOpen { matching = matching.filter { $0.isOpen(at: now) == true } }
         mapStations = showOnlyFavorites ? matching.filter { favoriteIDs.contains($0.id) } : matching
 
-        // La media y el mejor precio se refieren siempre a lo que hay dentro del radio
+        // El mejor precio se refiere a lo que hay dentro del radio.
         let limit = radius * 1000
         let nearby = matching.filter { ($0.distancia ?? .infinity) <= limit }
-        let prices = nearby.compactMap { $0.price(for: fuel) }
-        let minimum = prices.min()
-        averagePrice = prices.isEmpty ? nil : prices.reduce(0, +) / Double(prices.count)
+        let minimum = nearby.compactMap { $0.price(for: fuel) }.min()
         // A igual precio, primero la más cercana
         cheapestGasolineras = nearby.filter { $0.price(for: fuel) == minimum }
             .sorted { ($0.distancia ?? .infinity) < ($1.distancia ?? .infinity) }
@@ -304,6 +301,23 @@ final class GasolinerasViewModel: NSObject, ObservableObject, @preconcurrency CL
         if let lastUpdated, Date().timeIntervalSince(lastUpdated) < refreshInterval {
             PriceAlerts.remember(favoriteStations, fuel: fuel)
         }
+    }
+
+    var hasResultsIncludingClosed: Bool {
+        gasolineras.contains { station in
+            station.price(for: selectedFuelType) != nil &&
+                (showOnlyFavorites ? favoriteIDs.contains(station.id) : (station.distancia ?? .infinity) <= radius * 1000)
+        }
+    }
+
+    var nextRadiusWithResults: Double? {
+        guard !showOnlyFavorites else { return nil }
+        let now = Date()
+        let nearest = gasolineras.lazy.filter {
+            $0.price(for: self.selectedFuelType) != nil && (!self.onlyOpen || $0.isOpen(at: now) == true)
+        }.compactMap(\.distancia).min()
+        guard let nearest else { return nil }
+        return FilterControlsView.radiusOptions.first { $0 > radius && $0 * 1000 >= nearest }
     }
 
     /// Coste de llenar el depósito incluyendo el desvío; `nil` sin precio o sin ubicación

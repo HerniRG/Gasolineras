@@ -2,42 +2,30 @@ import SwiftUI
 
 struct FilterControlsView: View {
     @EnvironmentObject var viewModel: GasolinerasViewModel
+    @Environment(\.dynamicTypeSize) private var typeSize
     /// Orden y estado de los datos solo tienen sentido sobre la lista
     var showsListOptions: Bool
 
     static let radiusOptions: [Double] = [2, 5, 10, 25, 50, 100]
 
     var body: some View {
-        VStack(spacing: 8) {
-            HStack(spacing: 8) {
-                Menu {
-                    Picker("Combustible", selection: $viewModel.selectedFuelType) {
-                        ForEach(viewModel.availableFuels) { Text($0.displayName).tag($0) }
-                    }
-                } label: {
-                    chip(viewModel.selectedFuelType.displayName) { MDIcon(name: viewModel.selectedFuelType.iconName, size: 18) }
+        VStack(alignment: .leading, spacing: 8) {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) { primaryControls }
+                VStack(alignment: .leading, spacing: 4) { primaryControls }
+            }
+
+            if viewModel.onlyOpen || viewModel.showOnlyFavorites {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) { activeFilters }
+                    VStack(alignment: .leading, spacing: 4) { activeFilters }
                 }
-
-                Menu {
-                    Picker("Radio", selection: $viewModel.radius) {
-                        ForEach(Self.radiusOptions, id: \.self) { Text("\(Int($0)) km").tag($0) }
-                    }
-                } label: {
-                    chip("\(Int(viewModel.radius)) km") { Image(systemName: "scope") }
-                }
-
-                toggle("Abiertas", icon: "clock", isOn: $viewModel.onlyOpen)
-                toggle("Favoritas", icon: viewModel.showOnlyFavorites ? "heart.fill" : "heart", isOn: $viewModel.showOnlyFavorites)
-
-                Spacer(minLength: 0)
             }
 
             if let place = viewModel.place {
-                HStack {
-                    Label("Cerca de \(place.name)", systemImage: "mappin.and.ellipse")
-                        .lineLimit(1)
-                    Spacer()
-                    Button("Volver a mi zona") { viewModel.explore(nil) }
+                ViewThatFits(in: .horizontal) {
+                    HStack { placeControls(place) }
+                    VStack(alignment: .leading, spacing: 0) { placeControls(place) }
                 }
                 .font(.subheadline)
             }
@@ -50,84 +38,144 @@ struct FilterControlsView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
 
-            if showsListOptions || viewModel.lastUpdated != nil {
-                HStack(spacing: 6) {
-                    status
-                    Spacer(minLength: 8)
-                    if showsListOptions { sortMenu }
+            if viewModel.refreshFailed || (!typeSize.isAccessibilitySize && (showsListOptions || viewModel.isLoading || viewModel.lastUpdated != nil)) {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) {
+                        status
+                        if showsSort {
+                            Spacer(minLength: 8)
+                            sortMenu
+                        }
+                    }
+                    VStack(alignment: .leading, spacing: 0) {
+                        status
+                        if showsSort { sortMenu }
+                    }
                 }
                 .font(.caption)
                 .foregroundStyle(.secondary)
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal)
         .padding(.vertical, 8)
         .background(.bar)
-        // La barra de filtros no debe comerse la pantalla ni recortar sus etiquetas
-        .dynamicTypeSize(...DynamicTypeSize.xLarge)
+    }
+
+    @ViewBuilder
+    private func placeControls(_ place: Place) -> some View {
+        Label("Cerca de \(place.name)", systemImage: "mappin.and.ellipse")
+        Button("Volver a mi zona") { viewModel.explore(nil) }
+            .frame(minHeight: 44)
+    }
+
+    private var showsSort: Bool { showsListOptions && !typeSize.isAccessibilitySize }
+
+    @ViewBuilder
+    private var primaryControls: some View {
+        Menu {
+            Picker("Combustible", selection: $viewModel.selectedFuelType) {
+                ForEach(viewModel.availableFuels) { Text($0.displayName).tag($0) }
+            }
+        } label: {
+            chip(viewModel.selectedFuelType.displayName, icon: "fuelpump")
+        }
+        .accessibilityLabel("Combustible")
+        .accessibilityValue(viewModel.selectedFuelType.displayName)
+
+        Menu {
+            Picker("Radio de búsqueda", selection: $viewModel.radius) {
+                ForEach(Self.radiusOptions, id: \.self) { Text("\(Int($0)) km").tag($0) }
+            }
+            Toggle("Solo abiertas", isOn: $viewModel.onlyOpen)
+            Toggle("Solo favoritas", isOn: $viewModel.showOnlyFavorites)
+            if typeSize.isAccessibilitySize {
+                if showsListOptions { sortPicker }
+                if let updated = viewModel.lastUpdated {
+                    Text("Precios de \(updated, format: .relative(presentation: .named))")
+                }
+            }
+        } label: {
+            chip(typeSize.isAccessibilitySize ? "Filtros" : "Filtros · \(Int(viewModel.radius)) km",
+                 icon: "line.3.horizontal.decrease")
+        }
+        .accessibilityLabel("Filtros")
+        .accessibilityValue("Radio de \(Int(viewModel.radius)) kilómetros")
+    }
+
+    @ViewBuilder
+    private var activeFilters: some View {
+        if viewModel.onlyOpen {
+            clearFilter("Solo abiertas") { viewModel.onlyOpen = false }
+        }
+        if viewModel.showOnlyFavorites {
+            clearFilter("Solo favoritas") { viewModel.showOnlyFavorites = false }
+        }
+    }
+
+    private func clearFilter(_ title: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Label(title, systemImage: "xmark")
+                .font(.subheadline)
+                .padding(.horizontal, 12)
+                .frame(minHeight: 44)
+                .background(Color.accentColor.opacity(0.12), in: Capsule())
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(Color.accentColor)
+        .accessibilityLabel("Quitar filtro: \(title)")
     }
 
     @ViewBuilder
     private var status: some View {
-        if let updated = viewModel.lastUpdated {
-            if viewModel.refreshFailed {
-                Image(systemName: "wifi.exclamationmark")
-                    .foregroundStyle(.orange)
-                    .accessibilityLabel("No se pudo actualizar")
-            }
-            VStack(alignment: .leading, spacing: 1) {
-                if showsListOptions, let average = viewModel.averagePrice {
-                    Text("Media \(Format.price(average))")
+        if viewModel.isLoading {
+            Text("Cargando precios…")
+        } else if let updated = viewModel.lastUpdated {
+            HStack(spacing: 6) {
+                if viewModel.isRefreshing {
+                    ProgressView()
+                        .controlSize(.mini)
+                        .accessibilityLabel("Actualizando precios")
+                } else if viewModel.refreshFailed {
+                    Image(systemName: "wifi.exclamationmark")
+                        .foregroundStyle(.orange)
+                        .accessibilityHidden(true)
                 }
                 Text("\(viewModel.refreshFailed ? "Sin actualizar · precios" : "Precios") de \(updated, format: .relative(presentation: .named))")
-            }
-            if viewModel.isRefreshing {
-                ProgressView()
-                    .controlSize(.mini)
-                    .accessibilityLabel("Actualizando precios")
             }
         }
     }
 
     private var sortMenu: some View {
         Menu {
-            Picker("Ordenar por", selection: $viewModel.sortOption) {
-                ForEach(SortOption.allCases) { Text($0.rawValue).tag($0) }
-            }
+            sortPicker
         } label: {
             HStack(spacing: 4) {
                 Image(systemName: "arrow.up.arrow.down")
-                Text(viewModel.sortOption.rawValue)
+                Text(viewModel.sortOption.displayName)
             }
             .font(.subheadline.weight(.semibold))
             .foregroundStyle(Color.accentColor)
-            .padding(.vertical, 6)
+            .frame(minHeight: 44)
         }
-        .accessibilityLabel("Ordenar por \(viewModel.sortOption.rawValue)")
+        .accessibilityLabel("Ordenar por \(viewModel.sortOption.displayName)")
     }
 
-    private func toggle(_ title: String, icon: String, isOn: Binding<Bool>) -> some View {
-        Button { isOn.wrappedValue.toggle() } label: {
-            Image(systemName: icon)
-                .font(.subheadline.weight(.semibold))
-                .frame(width: 36, height: 36)
-                .foregroundStyle(isOn.wrappedValue ? Color.white : Color.accentColor)
-                .background(isOn.wrappedValue ? Color.accentColor : Color.accentColor.opacity(0.12), in: Circle())
+    private var sortPicker: some View {
+        Picker("Ordenar por", selection: $viewModel.sortOption) {
+            ForEach(SortOption.allCases) { Text($0.displayName).tag($0) }
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Solo \(title.lowercased())")
-        .accessibilityAddTraits(isOn.wrappedValue ? .isSelected : [])
     }
 
-    private func chip<Icon: View>(_ title: String, @ViewBuilder icon: () -> Icon) -> some View {
+    private func chip(_ title: String, icon: String) -> some View {
         HStack(spacing: 6) {
-            icon()
-            Text(title).lineLimit(1).minimumScaleFactor(0.75)
+            Image(systemName: icon)
+            Text(title)
             Image(systemName: "chevron.down").font(.caption2)
         }
         .font(.subheadline.weight(.semibold))
-        .padding(.horizontal, 10)
-        .padding(.vertical, 8)
+        .padding(.horizontal, 12)
+        .frame(minHeight: 44)
         .background(Color.accentColor.opacity(0.12), in: Capsule())
     }
 }

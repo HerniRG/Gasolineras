@@ -6,63 +6,47 @@ struct OnboardingView: View {
 
     @AppStorage("onboardingCompleted") private var onboardingCompleted = false
 
-    @State private var selectedPage = 0
     @State private var selectedFuelType: FuelType = .gasolina95
-    @State private var fuelTankLiters: Double = 50
-    @State private var consumption: Double = 6.5
+    let onSearch: () -> Void
 
     var body: some View {
-        TabView(selection: $selectedPage) {
-            // 1) Introducción
-            IntroductionView { go(to: 1) }
-                .tag(0)
-
-            // 2) Ubicación (opcional)
-            GPSActivationView { go(to: 2) }
-                .tag(1)
-
-            // 3) Combustible y depósito
-            FuelSelectionView(selectedFuelType: $selectedFuelType, fuelTankLiters: $fuelTankLiters,
-                              consumption: $consumption) {
-                saveFuel()
-                go(to: 3)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                Text("¿Qué combustible usas?")
+                    .font(.largeTitle.bold())
+                    .accessibilityAddTraits(.isHeader)
+                FuelSelectionGrid(selectedFuelType: $selectedFuelType)
             }
-            .tag(2)
-
-            // 4) Avisos (opcional)
-            AlertsPermissionView {
-                // También se guarda si se llegó aquí deslizando
-                saveFuel()
-                // Quien empieza ahora no necesita ver las novedades
-                UserDefaults.standard.set(WhatsNewView.version, forKey: WhatsNewView.seenKey)
-                onboardingCompleted = true
+            .padding()
+            .frame(maxWidth: 520)
+            .frame(maxWidth: .infinity)
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            VStack(spacing: 8) {
+                OnboardingButton(title: "Usar mi ubicación") {
+                    finish()
+                    if !viewModel.locationDenied && !viewModel.locationAuthorized {
+                        viewModel.requestLocationPermission()
+                    }
+                }
+                Button("Buscar por ciudad") {
+                    finish()
+                    onSearch()
+                }
+                .controlSize(.large)
+                .frame(minHeight: 44)
             }
-            .tag(3)
+            .padding(.vertical, 12)
+            .frame(maxWidth: .infinity)
+            .background(.bar)
         }
-        .tabViewStyle(.page(indexDisplayMode: .always))
-        .indexViewStyle(.page(backgroundDisplayMode: .always))
-        .onAppear {
-            selectedFuelType = viewModel.selectedFuelType
-            fuelTankLiters = viewModel.fuelTankLiters
-            consumption = viewModel.consumption
-            // Los puntos blancos por defecto apenas se ven sobre fondo claro
-            UIPageControl.appearance().currentPageIndicatorTintColor = UIColor(named: "AccentColor")
-            UIPageControl.appearance().pageIndicatorTintColor = .systemGray3
-        }
-        // Al conceder el permiso se avanza solo
-        .onChange(of: viewModel.locationAuthorized) { _, authorized in
-            if authorized && selectedPage == 1 { go(to: 2) }
-        }
+        .onAppear { selectedFuelType = viewModel.selectedFuelType }
     }
 
-    private func saveFuel() {
+    private func finish() {
         viewModel.selectedFuelType = selectedFuelType
-        viewModel.fuelTankLiters = fuelTankLiters
-        viewModel.consumption = consumption
-    }
-
-    private func go(to page: Int) {
-        withAnimation { selectedPage = page }
+        UserDefaults.standard.set(WhatsNewView.version, forKey: WhatsNewView.seenKey)
+        onboardingCompleted = true
     }
 }
 
@@ -86,6 +70,6 @@ struct OnboardingButton: View {
 }
 
 #Preview {
-    OnboardingView()
+    OnboardingView { }
         .environmentObject(GasolinerasViewModel())
 }

@@ -2,11 +2,12 @@ import SwiftUI
 
 struct GasolineraRow: View {
     @EnvironmentObject var viewModel: GasolinerasViewModel
-    let gasolinera: Gasolinera
+    let gasolinera: Gasolinera?
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        let price = gasolinera.price(for: viewModel.selectedFuelType)
+        let fuel = viewModel.selectedFuelType
+        let price = gasolinera == nil ? 1.0 : gasolinera?.price(for: fuel)
 
         // Con texto muy grande el precio pasa debajo para no partirse
         let layout = typeSize.isAccessibilitySize
@@ -16,37 +17,30 @@ struct GasolineraRow: View {
         layout {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 6) {
-                    if let brand = gasolinera.brand { BrandBadge(brand: brand, size: 28) }
-                    Text(gasolinera.rotulo)
+                    if let brand = gasolinera?.brand {
+                        BrandBadge(brand: brand, size: 28)
+                    } else if gasolinera == nil {
+                        RoundedRectangle(cornerRadius: 6)
+                            .fill(.quaternary)
+                            .frame(width: 28, height: 28)
+                    }
+                    Text(gasolinera?.rotulo ?? "Gasolinera")
                         .font(.headline)
-                        .lineLimit(1)
-                    if viewModel.favoriteIDs.contains(gasolinera.id) {
+                        .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
+                    if let gasolinera, viewModel.favoriteIDs.contains(gasolinera.id) {
                         Image(systemName: "heart.fill")
                             .font(.caption)
                             .foregroundStyle(.pink)
                             .accessibilityLabel("Favorita")
                     }
                 }
-                Text(gasolinera.ubicacion)
+                Text(gasolinera?.ubicacion ?? "Calle de la estación, 12")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
-                    .lineLimit(2)
-                HStack(spacing: 10) {
-                    if let distance = gasolinera.distancia {
-                        tag(Format.distance(distance), icon: "location.fill")
-                            .foregroundStyle(.secondary)
-                    }
-                    if gasolinera.horario == "L-D: 24H" {
-                        tag("24 h", icon: "clock")
-                            .foregroundStyle(.secondary)
-                    } else if let open = gasolinera.isOpen() {
-                        tag(open ? "Abierta" : "Cerrada", icon: "clock")
-                            .foregroundStyle(open ? Color.secondary : Color.red)
-                    }
-                }
-                if viewModel.cheapestIDs.contains(gasolinera.id) {
-                    tag("Mejor precio", icon: "star.fill")
-                        .foregroundStyle(Color.accentColor)
+                    .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 10) { stationStatus }
+                    VStack(alignment: .leading, spacing: 4) { stationStatus }
                 }
             }
 
@@ -54,21 +48,13 @@ struct GasolineraRow: View {
 
             VStack(alignment: typeSize.isAccessibilitySize ? .leading : .trailing, spacing: 3) {
                 if let price {
-                    Text(Format.price(price))
+                    Text(Format.unitPrice(price, fuel: viewModel.selectedFuelType))
                         .font(.title3.bold().monospacedDigit())
-                    if viewModel.sortOption == .realCost, let total = viewModel.realCost(of: gasolinera) {
+                    if viewModel.sortOption == .realCost,
+                       let total = gasolinera == nil ? 50 : gasolinera.flatMap({ viewModel.realCost(of: $0) }) {
                         Text("≈ \(Format.euros(total)) con desvío")
                             .font(.caption)
                             .foregroundStyle(.secondary)
-                    } else {
-                        Text("\(Format.euros(price * viewModel.fuelTankLiters)) el depósito")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                    if let average = viewModel.averagePrice, gasolinera.distancia.map({ $0 <= viewModel.radius * 1000 }) == true {
-                        Text(Format.difference(price - average))
-                            .font(.caption2)
-                            .foregroundStyle(price <= average ? Color.accentColor : .red)
                     }
                 } else {
                     Text("Sin \(viewModel.selectedFuelType.displayName)")
@@ -82,13 +68,26 @@ struct GasolineraRow: View {
         .accessibilityElement(children: .combine)
     }
 
+    @ViewBuilder
+    private var stationStatus: some View {
+        if let distance = gasolinera == nil ? 1000 : gasolinera?.distancia {
+            tag(Format.distance(distance), icon: "location.fill")
+                .foregroundStyle(.secondary)
+        }
+        if gasolinera == nil || gasolinera?.horario == "L-D: 24H" {
+            tag("24 h", icon: "clock")
+                .foregroundStyle(.secondary)
+        } else if let open = gasolinera?.isOpen() {
+            tag(open ? "Abierta" : "Cerrada", icon: "clock")
+                .foregroundStyle(open ? Color.secondary : Color.red)
+        }
+    }
+
     private func tag(_ text: String, icon: String) -> some View {
         HStack(spacing: 3) {
             Image(systemName: icon)
             Text(text)
         }
         .font(.caption.weight(.medium))
-        .lineLimit(1)
-        .fixedSize()
     }
 }

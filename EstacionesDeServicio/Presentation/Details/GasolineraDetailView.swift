@@ -6,9 +6,8 @@ struct GasolineraDetailView: View {
     /// El viaje desde el que se ha abierto la ficha, para poder añadirla como parada
     var trip: RouteModel?
     @EnvironmentObject var viewModel: GasolinerasViewModel
+    @Environment(\.dynamicTypeSize) private var typeSize
 
-    @State private var isShowingNavigationOptions = false
-    @AppStorage(SettingsKey.navigationApp) private var preferredApp = ""
     @State private var averages: [FuelType: Double] = [:]
 
     private var isFavorite: Bool { viewModel.favoriteIDs.contains(gasolinera.id) }
@@ -22,57 +21,12 @@ struct GasolineraDetailView: View {
     var body: some View {
         List {
             Section {
-                Map(initialPosition: .region(MKCoordinateRegion(center: gasolinera.coordinate,
-                                                                latitudinalMeters: 700, longitudinalMeters: 700)),
-                    interactionModes: []) {
-                    if let brand = gasolinera.brand {
-                        Annotation(gasolinera.rotulo, coordinate: gasolinera.coordinate) {
-                            BrandBadge(brand: brand, size: 40, cornerRadius: 11)
-                                .shadow(color: .black.opacity(0.3), radius: 3, y: 2)
-                        }
-                    } else {
-                        Marker(gasolinera.rotulo, systemImage: "fuelpump.fill", coordinate: gasolinera.coordinate)
-                            .tint(Color.accentColor)
-                    }
-                }
-                .frame(height: 180)
-                .listRowInsets(EdgeInsets())
-
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack(spacing: 10) {
-                        if let brand = gasolinera.brand { BrandBadge(brand: brand, size: 44) }
-                        Text(gasolinera.rotulo)
-                            .font(.title.bold())
-                    }
-                    Text(gasolinera.ubicacionCompleta)
-                        .foregroundStyle(.secondary)
-                        .textSelection(.enabled)
-                    HStack(spacing: 12) {
-                        if let distance = gasolinera.distancia {
-                            badge(Format.distance(distance), icon: "location.fill")
-                                .foregroundStyle(.secondary)
-                        }
-                        if let open = gasolinera.isOpen() {
-                            badge(open ? "Abierta ahora" : "Cerrada ahora", icon: "clock.fill")
-                                .foregroundStyle(open ? Color.accentColor : .red)
-                        }
-                    }
-                    .font(.subheadline.weight(.medium))
-                }
-                .padding(.vertical, 4)
+                stationHeader
 
                 if let trip {
                     TripStopRows(model: trip, station: gasolinera)
-                    Button("Ir solo a esta gasolinera", action: directions)
-                        .font(.subheadline)
-                } else {
-                    Button(action: directions) {
-                        badge("Cómo llegar", icon: "arrow.triangle.turn.up.right.diamond.fill")
-                            .font(.headline)
-                            .frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.large)
+                    StationDirectionsButton(station: gasolinera, title: "Ir solo a esta gasolinera")
+                        .buttonStyle(.borderless)
                 }
             }
 
@@ -88,7 +42,8 @@ struct GasolineraDetailView: View {
                 Text("Depósito de \(Int(viewModel.fuelTankLiters)) litros. Medias en un radio de \(Int(viewModel.radius)) km.")
             }
 
-            if let distance = gasolinera.distancia, let total = viewModel.realCost(of: gasolinera) {
+            if showsTankEstimate(for: viewModel.selectedFuelType),
+               let distance = gasolinera.distancia, let total = viewModel.realCost(of: gasolinera) {
                 Section {
                     LabeledContent("Llenado con desvío", value: "≈ \(Format.euros(total))")
                 } footer: {
@@ -96,13 +51,39 @@ struct GasolineraDetailView: View {
                 }
             }
 
-            if let fuel = fuels.first, fuel.productID != nil, gasolinera.municipioID != nil {
-                PriceHistorySection(gasolinera: gasolinera, fuel: fuel)
+            Section("Ubicación") {
+                Map(initialPosition: .region(MKCoordinateRegion(center: gasolinera.coordinate,
+                                                                latitudinalMeters: 700, longitudinalMeters: 700)),
+                    interactionModes: []) {
+                    if let brand = gasolinera.brand {
+                        Annotation(gasolinera.rotulo, coordinate: gasolinera.coordinate) {
+                            BrandBadge(brand: brand, size: 40, cornerRadius: 11)
+                                .shadow(color: .black.opacity(0.3), radius: 3, y: 2)
+                        }
+                    } else {
+                        Marker(gasolinera.rotulo, systemImage: "fuelpump.fill", coordinate: gasolinera.coordinate)
+                            .tint(Color.accentColor)
+                    }
+                }
+                .frame(height: 180)
+                .listRowInsets(EdgeInsets())
+            }
+
+            let selectedFuel = viewModel.selectedFuelType
+            if gasolinera.price(for: selectedFuel) != nil,
+               selectedFuel.productID != nil, gasolinera.municipioID != nil {
+                PriceHistorySection(gasolinera: gasolinera, fuel: selectedFuel)
             }
 
             Section {
-                ForEach(Array(gasolinera.horario.split(separator: ";").enumerated()), id: \.offset) { _, segment in
-                    Text(segment.trimmingCharacters(in: .whitespaces))
+                let hours = gasolinera.horario.split(separator: ";").map { $0.trimmingCharacters(in: .whitespaces) }
+                    .filter { !$0.isEmpty }
+                if hours.isEmpty {
+                    Text("Horario sin confirmar").foregroundStyle(.secondary)
+                } else {
+                    ForEach(Array(hours.enumerated()), id: \.offset) { _, segment in
+                        Text(segment)
+                    }
                 }
             } header: {
                 Text("Horario")
@@ -115,7 +96,7 @@ struct GasolineraDetailView: View {
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
                 ShareLink(item: shareText) {
-                    Image(systemName: "square.and.arrow.up")
+                    Label("Compartir gasolinera", systemImage: "square.and.arrow.up")
                 }
                 Button { viewModel.toggleFavorite(gasolinera) } label: {
                     Image(systemName: isFavorite ? "heart.fill" : "heart")
@@ -126,25 +107,74 @@ struct GasolineraDetailView: View {
         }
         .sensoryFeedback(.selection, trigger: isFavorite)
         .onAppear { averages = viewModel.averagesInRadius() }
-        .confirmationDialog("Cómo llegar", isPresented: $isShowingNavigationOptions, titleVisibility: .visible) {
-            ForEach(NavigationApp.installed) { app in
-                Button(app.rawValue) { app.open(gasolinera) }
-            }
-            Button("Cancelar", role: .cancel) { }
-        }
     }
 
-    private func directions() {
-        if let app = NavigationApp.installed.first(where: { $0.rawValue == preferredApp }) {
-            app.open(gasolinera)
-        } else {
-            isShowingNavigationOptions = true
+    private var stationHeader: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 10) {
+                    if let brand = gasolinera.brand { BrandBadge(brand: brand, size: 36) }
+                    Text(gasolinera.rotulo)
+                        .font(.title2.weight(.semibold))
+                        .accessibilityAddTraits(.isHeader)
+                }
+                Text(gasolinera.ubicacionCompleta)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .textSelection(.enabled)
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 12) { stationStatus }
+                    VStack(alignment: .leading, spacing: 4) { stationStatus }
+                }
+                .font(.subheadline)
+            }
+
+            Divider()
+            let fuel = viewModel.selectedFuelType
+            if let price = gasolinera.price(for: fuel) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(fuel.displayName)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                    Text(Format.unitPrice(price, fuel: fuel))
+                        .font(.title2.bold().monospacedDigit())
+                }
+                .accessibilityElement(children: .combine)
+            } else {
+                Text("Sin precio de \(fuel.displayName)")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
+
+            if trip == nil {
+                HStack {
+                    Spacer(minLength: 0)
+                    StationDirectionsButton(station: gasolinera, title: "Cómo llegar")
+                        .buttonStyle(.borderedProminent)
+                        .buttonBorderShape(.capsule)
+                        .controlSize(.regular)
+                    Spacer(minLength: 0)
+                }
+            }
+        }
+        .padding(.vertical, 6)
+    }
+
+    @ViewBuilder
+    private var stationStatus: some View {
+        if let distance = gasolinera.distancia {
+            badge(Format.distance(distance), icon: "location.fill")
+                .foregroundStyle(.secondary)
+        }
+        if let open = gasolinera.isOpen() {
+            badge(open ? "Abierta ahora" : "Cerrada ahora", icon: "clock.fill")
+                .foregroundStyle(open ? Color.accentColor : .red)
         }
     }
 
     private func badge(_ text: String, icon: String) -> some View {
         HStack(spacing: 5) {
-            Image(systemName: icon)
+            Image(systemName: icon).accessibilityHidden(true)
             Text(text)
         }
     }
@@ -158,28 +188,97 @@ struct GasolineraDetailView: View {
     }
 
     private func priceRow(_ fuel: FuelType, price: Double) -> some View {
-        HStack(spacing: 12) {
-            MDIcon(name: fuel.iconName, size: 26)
-                .foregroundStyle(fuel.color)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(fuel.displayName)
-                    .fontWeight(fuel == viewModel.selectedFuelType ? .bold : .regular)
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
+            : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 12))
+
+        return layout {
+            VStack(alignment: .leading, spacing: 4) {
+                Label {
+                    Text(fuel.displayName)
+                        .font(.body.weight(fuel == viewModel.selectedFuelType ? .semibold : .regular))
+                } icon: {
+                    MDIcon(name: fuel.iconName, size: 19)
+                        .foregroundStyle(fuel.color)
+                        .accessibilityHidden(true)
+                }
                 if let average = averages[fuel] {
-                    Text(Format.difference(price - average))
+                    Text(Format.difference(price - average, fuel: fuel))
                         .font(.caption)
-                        .foregroundStyle(price <= average ? Color.accentColor : .red)
+                        .foregroundStyle(.secondary)
                 }
             }
-            Spacer()
-            VStack(alignment: .trailing, spacing: 2) {
-                Text(Format.price(price))
-                    .font(.title3.bold().monospacedDigit())
-                Text(Format.euros(price * viewModel.fuelTankLiters))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+            if !typeSize.isAccessibilitySize { Spacer(minLength: 0) }
+            VStack(alignment: typeSize.isAccessibilitySize ? .leading : .trailing, spacing: 3) {
+                Text(Format.unitPrice(price, fuel: fuel))
+                    .font(.headline.monospacedDigit())
+                if fuel == viewModel.selectedFuelType && showsTankEstimate(for: fuel) {
+                    Text("Depósito · \(Format.euros(price * viewModel.fuelTankLiters))")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
             }
+            .layoutPriority(1)
         }
         .accessibilityElement(children: .combine)
+    }
+
+    private func showsTankEstimate(for fuel: FuelType) -> Bool {
+        switch fuel {
+        case .adblue, .gnc, .gnl, .hidrogeno: return false
+        default: return true
+        }
+    }
+
+}
+
+struct StationDirectionsButton: View {
+    let station: Gasolinera
+    let title: String
+
+    @AppStorage(SettingsKey.navigationApp) private var preferredApp = ""
+    @State private var showsAppPicker = false
+    @State private var remembersChoice = false
+
+    var body: some View {
+        Button {
+            let installed = NavigationApp.installed
+            if let app = installed.first(where: { $0.rawValue == preferredApp }) {
+                app.open(station)
+            } else if installed.count == 1, let app = installed.first {
+                app.open(station)
+            } else {
+                remembersChoice = false
+                showsAppPicker = true
+            }
+        } label: {
+            Label(title, systemImage: "arrow.triangle.turn.up.right.diamond")
+                .labelStyle(.titleAndIcon)
+                .multilineTextAlignment(.center)
+        }
+        .sheet(isPresented: $showsAppPicker) {
+            NavigationStack {
+                Form {
+                    Section {
+                        ForEach(NavigationApp.installed) { app in
+                            Button(app.rawValue) {
+                                if remembersChoice { preferredApp = app.rawValue }
+                                showsAppPicker = false
+                                app.open(station)
+                            }
+                        }
+                    }
+                    Toggle("Recordar mi elección", isOn: $remembersChoice)
+                }
+                .navigationTitle("Cómo llegar")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Cancelar") { showsAppPicker = false }
+                    }
+                }
+            }
+        }
     }
 }
 

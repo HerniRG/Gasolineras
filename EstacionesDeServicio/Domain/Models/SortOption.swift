@@ -5,5 +5,7 @@ enum SortOption: String, CaseIterable, Identifiable {
     case distance = "Distancia"
     case realCost = "Coste real"
 
-    var id: String { self.rawValue }
+    var id: String { rawValue }
+
+    var displayName: String { self == .realCost ? "Coste con desvío" : rawValue }
 }

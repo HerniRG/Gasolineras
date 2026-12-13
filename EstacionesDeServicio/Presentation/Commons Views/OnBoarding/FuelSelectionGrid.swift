@@ -8,6 +8,8 @@ struct FuelSelectionGrid: View {
     @EnvironmentObject private var viewModel: GasolinerasViewModel
     
     @Environment(\.horizontalSizeClass) var horizontalSizeClass
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     
     @State private var showsAll = false
 
@@ -24,12 +26,12 @@ struct FuelSelectionGrid: View {
             grid
             if viewModel.availableFuels.contains(where: { !Self.common.contains($0) }) {
                 Button {
-                    withAnimation { showsAll.toggle() }
+                    withAnimation(reduceMotion ? nil : .default) { showsAll.toggle() }
                 } label: {
                     Label(showsAll ? "Menos combustibles" : "Más combustibles", systemImage: showsAll ? "chevron.up" : "chevron.down")
                         .font(.subheadline.weight(.semibold))
                         .frame(maxWidth: .infinity)
-                        .padding(.vertical, 6)
+                        .frame(minHeight: 44)
                 }
                 .buttonStyle(.borderless)
             }
@@ -40,7 +42,7 @@ struct FuelSelectionGrid: View {
         LazyVGrid(columns: columns, spacing: spacing) {
             ForEach(fuels) { fuel in
                 Button(action: {
-                    withAnimation {
+                    withAnimation(reduceMotion ? nil : .default) {
                         selectedFuelType = fuel
                     }
                 }) {
@@ -50,12 +52,10 @@ struct FuelSelectionGrid: View {
                             .foregroundStyle(selectedFuelType == fuel ? Color.white : fuel.color)
                         
                         Text(fuel.displayName)
-                            .font(.caption) // Fuente más pequeña
+                            .font(.subheadline)
                             .bold()
                             .foregroundColor(selectedFuelType == fuel ? .white : .primary)
                             .multilineTextAlignment(.center)
-                            .lineLimit(2)
-                            .minimumScaleFactor(0.8)
                     }
                     .padding(6) // Padding reducido
                     .frame(maxWidth: .infinity, minHeight: 100) // Altura mínima ajustada
@@ -68,6 +68,7 @@ struct FuelSelectionGrid: View {
                 }
                 .buttonStyle(PlainButtonStyle())
                 .accessibilityLabel(fuel.displayName)
+                .accessibilityAddTraits(selectedFuelType == fuel ? .isSelected : [])
             }
         }
         .padding(.horizontal, spacing)
@@ -76,12 +77,7 @@ struct FuelSelectionGrid: View {
     
     // Columnas adaptativas para ajustar automáticamente el número de columnas según el ancho disponible
     var columns: [GridItem] {
-        let count: Int
-        if horizontalSizeClass == .compact {
-            count = 4 // 4 columnas en iPhones
-        } else {
-            count = 5 // 5 columnas en iPads
-        }
+        let count = typeSize.isAccessibilitySize ? 1 : (horizontalSizeClass == .compact ? 2 : 3)
         return Array(repeating: GridItem(.flexible(), spacing: spacing), count: count)
     }
     

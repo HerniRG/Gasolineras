@@ -6,7 +6,7 @@ struct SearchView: View {
     @Environment(\.dismiss) var dismiss
     @State private var searchText: String = ""
     @StateObject private var places = PlaceSearch()
-    @State private var isResolving = false
+    @State private var resolution: Task<Void, Never>?
     @State private var placeFailed = false
 
     @FocusState private var isSearchFieldFocused: Bool
@@ -25,7 +25,10 @@ struct SearchView: View {
                         Section("Ver gasolineras cerca de…") {
                             ForEach(places.suggestions, id: \.self) { suggestion in
                                 Button { choose(suggestion) } label: { SuggestionRow(suggestion: suggestion) }
-                                    .disabled(isResolving)
+                                    .disabled(resolution != nil)
+                            }
+                            if resolution != nil {
+                                ProgressView("Buscando ese lugar…")
                             }
                             if placeFailed {
                                 Text("No se pudo localizar ese lugar. Inténtalo de nuevo.")
@@ -34,7 +37,7 @@ struct SearchView: View {
                             }
                         }
                     }
-                    if !viewModel.globalSearchResults.isEmpty {
+                    if viewModel.searchedQuery == query && !viewModel.globalSearchResults.isEmpty {
                         Section("Gasolineras") { rows(viewModel.globalSearchResults) }
                     }
                 }
@@ -47,7 +50,9 @@ struct SearchView: View {
                         prompt: "Ciudad, dirección o gasolinera")
             .searchFocused($isSearchFieldFocused)
             .autocorrectionDisabled()
-            .onChange(of: searchText) { _, newValue in
+            .onChange(of: query) { _, newValue in
+                resolution?.cancel()
+                resolution = nil
                 viewModel.performGlobalSearch(query: newValue)
                 places.update(newValue)
                 placeFailed = false
@@ -57,11 +62,11 @@ struct SearchView: View {
                     Button("Cerrar") { dismiss() }
                 }
             }
-            .task {
-                viewModel.performGlobalSearch(query: searchText)
-                // El foco solo prende cuando la pantalla ya está presentada
-                try? await Task.sleep(nanoseconds: 500_000_000)
-                isSearchFieldFocused = true
+            .defaultFocus($isSearchFieldFocused, true)
+            .onAppear { viewModel.performGlobalSearch(query: query) }
+            .onDisappear {
+                resolution?.cancel()
+                resolution = nil
             }
         }
     }
@@ -73,8 +78,13 @@ struct SearchView: View {
                 ContentUnavailableView("Busca dónde repostar", systemImage: "magnifyingglass",
                                        description: Text("Escribe una ciudad o una dirección para ver sus precios, o el nombre de una gasolinera."))
             }
-        } else if places.suggestions.isEmpty && viewModel.globalSearchResults.isEmpty && viewModel.searchedQuery == searchText {
-            ContentUnavailableView.search(text: query)
+        } else if places.suggestions.isEmpty && (viewModel.searchedQuery != query || viewModel.globalSearchResults.isEmpty) {
+            if places.isSearching || viewModel.searchedQuery != query {
+                ProgressView("Buscando…")
+                    .allowsHitTesting(false)
+            } else {
+                ContentUnavailableView.search(text: query)
+            }
         }
     }
 
@@ -87,15 +97,17 @@ struct SearchView: View {
     }
 
     private func choose(_ suggestion: MKLocalSearchCompletion) {
-        isResolving = true
-        Task {
-            if let place = await places.resolve(suggestion) {
+        placeFailed = false
+        resolution = Task {
+            let place = await places.resolve(suggestion)
+            guard !Task.isCancelled else { return }
+            resolution = nil
+            if let place {
                 viewModel.explore(place)
                 dismiss()
             } else {
                 placeFailed = true
             }
-            isResolving = false
         }
     }
 }
