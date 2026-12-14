@@ -2,7 +2,7 @@ import SwiftUI
 
 /// Novedades para quien ya tenía la app instalada.
 struct WhatsNewView: View {
-    static let version = "1.5"
+    static let version = "1.6"
     static let seenKey = "whatsNewSeen"
 
     @Environment(\.dismiss) private var dismiss
