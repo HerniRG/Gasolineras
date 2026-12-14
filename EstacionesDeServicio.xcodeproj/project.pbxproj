@@ -438,7 +438,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = EstacionesDeServicio/EstacionesDeServicio.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 3;
+				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_ASSET_PATHS = "\"EstacionesDeServicio/Preview Content\"";
 				DEVELOPMENT_TEAM = 9M98K8Y584;
 				ENABLE_PREVIEWS = YES;
@@ -475,7 +475,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = EstacionesDeServicio/EstacionesDeServicio.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 3;
+				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_ASSET_PATHS = "\"EstacionesDeServicio/Preview Content\"";
 				DEVELOPMENT_TEAM = 9M98K8Y584;
 				ENABLE_PREVIEWS = YES;
@@ -541,7 +541,7 @@
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_ENTITLEMENTS = TuGasolineraWidget/TuGasolineraWidget.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 3;
+				CURRENT_PROJECT_VERSION = 1;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = TuGasolineraWidget/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "Tu Gasolinera";
@@ -566,7 +566,7 @@
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_ENTITLEMENTS = TuGasolineraWidget/TuGasolineraWidget.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 3;
+				CURRENT_PROJECT_VERSION = 1;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = TuGasolineraWidget/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "Tu Gasolinera";
