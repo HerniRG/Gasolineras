@@ -1,40 +1,29 @@
 import SwiftUI
 
-/// Novedades para quien ya tenía la app instalada
+/// Novedades para quien ya tenía la app instalada.
 struct WhatsNewView: View {
     static let version = "1.5"
     static let seenKey = "whatsNewSeen"
 
     @Environment(\.dismiss) private var dismiss
-    @State private var alertsEnabled = PriceAlerts.isEnabled
 
     var body: some View {
-        VStack(spacing: 12) {
-            ScrollView {
-                VStack(spacing: 12) {
-                    Text("Novedades en Tu Gasolinera")
-                        .font(.title.bold())
-                        .multilineTextAlignment(.center)
-                        .padding(.top, 20)
-                        .padding(.bottom, 6)
-                    FeatureRow(icon: "tag.fill", color: .teal, title: "Reconoce tu marca",
-                               text: "Repsol, Shell, BP, Moeve, Galp y muchas más con su logo en el mapa, la lista, la ficha y la ruta.")
-                }
-                .padding(.horizontal)
+        NavigationStack {
+            List {
+                FeatureRow(icon: "list.bullet", color: .accentColor, title: "Precios de un vistazo",
+                           text: "El combustible y los filtros quedan a la vista. Cada estación muestra el precio, la distancia y si está abierta.")
+                FeatureRow(icon: "arrow.triangle.turn.up.right.diamond", color: .accentColor, title: "Indicaciones desde el mapa",
+                           text: "Elige una estación y toca «Cómo llegar» para abrir tu navegador.")
+                FeatureRow(icon: "magnifyingglass", color: .accentColor, title: "Busca en cualquier ciudad",
+                           text: "Puedes consultar otra zona aunque no tengas activada la ubicación.")
             }
-
-            if !alertsEnabled {
-                Button("Activar avisos de bajada") {
-                    Task { alertsEnabled = await PriceAlerts.enable() }
+            .navigationTitle("Novedades")
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Listo") { dismiss() }
                 }
-                .font(.headline)
-            } else {
-                Label("Avisos activados", systemImage: "checkmark.circle.fill")
-                    .foregroundStyle(Color.accentColor)
             }
-            OnboardingButton(title: "Continuar") { dismiss() }
         }
-        .padding()
     }
 }
 

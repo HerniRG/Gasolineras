@@ -61,7 +61,8 @@ struct SuggestionRow: View {
         HStack(spacing: 12) {
             Image(systemName: "mappin.circle.fill")
                 .font(.title2)
-                .foregroundStyle(.red)
+                .foregroundStyle(Color.accentColor)
+                .accessibilityHidden(true)
             VStack(alignment: .leading) {
                 Text(suggestion.title).foregroundStyle(.primary)
                 if !suggestion.subtitle.isEmpty {

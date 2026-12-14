@@ -24,8 +24,15 @@ struct FilterControlsView: View {
 
             if let place = viewModel.place {
                 ViewThatFits(in: .horizontal) {
-                    HStack { placeControls(place) }
-                    VStack(alignment: .leading, spacing: 0) { placeControls(place) }
+                    HStack(spacing: 8) {
+                        placeLabel(place)
+                        Spacer(minLength: 8)
+                        resetPlace
+                    }
+                    VStack(alignment: .leading, spacing: 0) {
+                        placeLabel(place)
+                        resetPlace
+                    }
                 }
                 .font(.subheadline)
             }
@@ -62,11 +69,18 @@ struct FilterControlsView: View {
         .background(.bar)
     }
 
-    @ViewBuilder
-    private func placeControls(_ place: Place) -> some View {
+    private func placeLabel(_ place: Place) -> some View {
         Label("Cerca de \(place.name)", systemImage: "mappin.and.ellipse")
-        Button("Volver a mi zona") { viewModel.explore(nil) }
-            .frame(minHeight: 44)
+            .foregroundStyle(.secondary)
+    }
+
+    private var resetPlace: some View {
+        Button {
+            viewModel.explore(nil)
+        } label: {
+            Text("Volver a mi zona")
+                .frame(minHeight: 44)
+        }
     }
 
     private var showsSort: Bool { showsListOptions && !typeSize.isAccessibilitySize }

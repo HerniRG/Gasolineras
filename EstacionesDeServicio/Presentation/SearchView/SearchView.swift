@@ -9,7 +9,7 @@ struct SearchView: View {
     @State private var resolution: Task<Void, Never>?
     @State private var placeFailed = false
 
-    @FocusState private var isSearchFieldFocused: Bool
+    @State private var isSearchPresented = true
 
     private var query: String { searchText.trimmingCharacters(in: .whitespaces) }
 
@@ -22,7 +22,7 @@ struct SearchView: View {
                     }
                 } else {
                     if !places.suggestions.isEmpty {
-                        Section("Ver gasolineras cerca de…") {
+                        Section("Lugares") {
                             ForEach(places.suggestions, id: \.self) { suggestion in
                                 Button { choose(suggestion) } label: { SuggestionRow(suggestion: suggestion) }
                                     .disabled(resolution != nil)
@@ -46,9 +46,9 @@ struct SearchView: View {
             .overlay { emptyState }
             .navigationTitle("Buscar")
             .navigationBarTitleDisplayMode(.inline)
-            .searchable(text: $searchText, placement: .navigationBarDrawer(displayMode: .always),
+            .searchable(text: $searchText, isPresented: $isSearchPresented,
+                        placement: .navigationBarDrawer(displayMode: .always),
                         prompt: "Ciudad, dirección o gasolinera")
-            .searchFocused($isSearchFieldFocused)
             .autocorrectionDisabled()
             .onChange(of: query) { _, newValue in
                 resolution?.cancel()
@@ -62,7 +62,6 @@ struct SearchView: View {
                     Button("Cerrar") { dismiss() }
                 }
             }
-            .defaultFocus($isSearchFieldFocused, true)
             .onAppear { viewModel.performGlobalSearch(query: query) }
             .onDisappear {
                 resolution?.cancel()

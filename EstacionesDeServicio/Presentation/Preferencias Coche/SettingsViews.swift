@@ -77,13 +77,13 @@ struct RouteSettingsView: View {
 
             Section {
                 Picker("Cómo llegar con", selection: $navigationApp) {
-                    Text("Preguntar siempre").tag("")
+                    Text("Elegir al navegar").tag("")
                     ForEach(NavigationApp.installed) { Text($0.rawValue).tag($0.rawValue) }
                 }
             } header: {
                 Text("Navegación")
             } footer: {
-                Text("Solo aparecen las aplicaciones instaladas en tu iPhone.")
+                Text("Si solo tienes un navegador disponible, se abre directamente al tocar «Cómo llegar».")
             }
         }
         .navigationTitle("Ruta y navegación")
