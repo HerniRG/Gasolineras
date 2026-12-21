@@ -2,7 +2,7 @@ import SwiftUI
 
 /// Novedades para quien ya tenía la app instalada.
 struct WhatsNewView: View {
-    static let version = "1.6"
+    static let version = "1.7"
     static let seenKey = "whatsNewSeen"
 
     @Environment(\.dismiss) private var dismiss
@@ -10,12 +10,14 @@ struct WhatsNewView: View {
     var body: some View {
         NavigationStack {
             List {
-                FeatureRow(icon: "list.bullet", color: .accentColor, title: "Precios de un vistazo",
-                           text: "El combustible y los filtros quedan a la vista. Cada estación muestra el precio, la distancia y si está abierta.")
-                FeatureRow(icon: "arrow.triangle.turn.up.right.diamond", color: .accentColor, title: "Indicaciones desde el mapa",
-                           text: "Elige una estación y toca «Cómo llegar» para abrir tu navegador.")
-                FeatureRow(icon: "magnifyingglass", color: .accentColor, title: "Busca en cualquier ciudad",
-                           text: "Puedes consultar otra zona aunque no tengas activada la ubicación.")
+                FeatureRow(icon: "clock.arrow.circlepath", color: .accentColor, title: "Siempre con precios",
+                           text: "Si el Ministerio no publica precios, verás los últimos disponibles con su fecha, en vez de un error.")
+                FeatureRow(icon: "rectangle.split.2x1", color: .accentColor, title: "Widget Cerca y favoritas",
+                           text: "Las más baratas cerca de ti y tus favoritas, juntas en un solo widget.")
+                FeatureRow(icon: "location", color: .accentColor, title: "Widgets que te siguen",
+                           text: "Las gasolineras cercanas del widget se actualizan cuando te mueves.")
+                FeatureRow(icon: "point.topleft.down.to.point.bottomright.curvepath", color: .accentColor, title: "Ruta independiente",
+                           text: "El combustible del viaje ya no cambia el de la lista ni el del mapa.")
             }
             .navigationTitle("Novedades")
             .toolbar {
