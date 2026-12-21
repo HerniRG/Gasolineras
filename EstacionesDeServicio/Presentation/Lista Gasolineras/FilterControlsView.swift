@@ -38,14 +38,15 @@ struct FilterControlsView: View {
             }
 
             if viewModel.isPartial {
-                Label(viewModel.isRefreshing ? "Mostrando tu zona. Cargando el resto de España…" : "Solo se ha podido cargar tu zona",
+                let zone = viewModel.isRefreshing ? "Mostrando tu zona. Cargando el resto de España…" : "Solo se ha podido cargar tu zona"
+                Label(viewModel.partialDate.map { "\(zone) Precios \(Format.priceAge($0))." } ?? zone,
                       systemImage: viewModel.isRefreshing ? "arrow.down.circle" : "wifi.exclamationmark")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
 
-            if viewModel.refreshFailed || (!typeSize.isAccessibilitySize && (showsListOptions || viewModel.isLoading || viewModel.lastUpdated != nil)) {
+            if viewModel.refreshFailed || viewModel.sourceEmpty || (!typeSize.isAccessibilitySize && (showsListOptions || viewModel.isLoading || viewModel.lastUpdated != nil)) {
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 8) {
                         status
@@ -106,7 +107,7 @@ struct FilterControlsView: View {
             if typeSize.isAccessibilitySize {
                 if showsListOptions { sortPicker }
                 if let updated = viewModel.lastUpdated {
-                    Text("Precios de \(updated, format: .relative(presentation: .named))")
+                    Text("Precios \(Format.priceAge(updated))")
                 }
             }
         } label: {
@@ -150,12 +151,14 @@ struct FilterControlsView: View {
                     ProgressView()
                         .controlSize(.mini)
                         .accessibilityLabel("Actualizando precios")
-                } else if viewModel.refreshFailed {
-                    Image(systemName: "wifi.exclamationmark")
+                } else if viewModel.refreshFailed || viewModel.sourceEmpty {
+                    Image(systemName: viewModel.sourceEmpty ? "exclamationmark.triangle" : "wifi.exclamationmark")
                         .foregroundStyle(.orange)
                         .accessibilityHidden(true)
                 }
-                Text("\(viewModel.refreshFailed ? "Sin actualizar · precios" : "Precios") de \(updated, format: .relative(presentation: .named))")
+                let prefix = viewModel.sourceEmpty ? "Ministerio sin datos · precios"
+                    : viewModel.refreshFailed ? "Sin actualizar · precios" : "Precios"
+                Text("\(prefix) \(Format.priceAge(updated))")
             }
         }
     }

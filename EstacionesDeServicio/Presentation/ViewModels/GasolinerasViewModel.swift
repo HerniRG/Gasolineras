@@ -64,6 +64,15 @@ final class GasolinerasViewModel: NSObject, ObservableObject, @preconcurrency CL
     @Published private(set) var availableFuels: [FuelType] = FuelType.allCases
     /// Solo se han descargado las provincias cercanas
     @Published private(set) var isPartial = false
+    /// Fecha de esos datos cercanos cuando no son de hoy
+    @Published private(set) var partialDate: Date?
+    /// Aviso para las fichas cuando los precios que se ven pueden no ser los actuales
+    var priceNotice: String? {
+        guard let date = isPartial ? partialDate : lastUpdated else { return nil }
+        guard sourceEmpty || !Calendar.current.isDateInToday(date) else { return nil }
+        let age = "Precios \(Format.priceAge(date)). Pueden haber cambiado."
+        return sourceEmpty ? "El Ministerio no está publicando precios ahora. \(age)" : age
+    }
     /// Cambia cada vez que varían los datos o los filtros
     @Published private(set) var dataRevision = 0
     @Published private(set) var gasolineras: [Gasolinera] = []
@@ -76,6 +85,8 @@ final class GasolinerasViewModel: NSObject, ObservableObject, @preconcurrency CL
     @Published private(set) var errorMessage: String?
     /// Aviso no bloqueante cuando falla una actualización pero hay datos guardados
     @Published private(set) var refreshFailed = false
+    /// El Ministerio está respondiendo sin precios
+    @Published private(set) var sourceEmpty = false
     @Published private(set) var globalSearchResults: [Gasolinera] = []
     /// Texto al que corresponden los resultados, para no anunciar "sin resultados" antes de tiempo
     @Published private(set) var searchedQuery = ""
@@ -191,10 +202,11 @@ final class GasolinerasViewModel: NSObject, ObservableObject, @preconcurrency CL
         requestedNearby = true
         Task {
             let provinces = ProvinceIndex.nearest(to: coordinate)
-            guard let nearby = try? await APIService.shared.fetchGasolineras(provinces: provinces),
+            guard let nearby = try? await APIService.shared.fetchArea(provinces: provinces),
                   lastUpdated == nil else { return }
             isPartial = true
-            gasolineras = withDistances(nearby)
+            partialDate = Calendar.current.isDateInToday(nearby.date) ? nil : nearby.date
+            gasolineras = withDistances(nearby.stations)
             errorMessage = nil
             isLoading = false
             updateFilteredGasolineras()
@@ -213,20 +225,47 @@ final class GasolinerasViewModel: NSObject, ObservableObject, @preconcurrency CL
 
         do {
             let result = try await APIService.shared.fetchGasolineras()
-            let now = Date()
-            apply(result, date: now)
-            do {
-                try await StationStore.shared.save(result, at: now)
-            } catch {
-                debugPrint("No se pudo guardar la caché: \(error.localizedDescription)")
+            sourceEmpty = false
+            await applyAndSave(result, date: Date())
+        } catch APIError.sinPrecios {
+            await useLastPublished()
+        } catch {
+            sourceEmpty = false
+            handleFailure(error)
+        }
+    }
+
+    /// Sin precios actuales: se usa el último día publicado, si mejora lo guardado
+    private func useLastPublished() async {
+        sourceEmpty = true
+        do {
+            // Los datos parciales no cuentan como guardados
+            if let last = try await APIService.shared.fetchLastPublished(newerThan: isPartial ? nil : lastUpdated) {
+                await applyAndSave(last.stations, date: last.date)
+            } else {
+                refreshFailed = false
+                isLoading = false
             }
         } catch {
-            if gasolineras.isEmpty {
-                errorMessage = error.localizedDescription
-                isLoading = false
-            } else {
-                refreshFailed = true
-            }
+            handleFailure(error)
+        }
+    }
+
+    private func applyAndSave(_ stations: [Gasolinera], date: Date) async {
+        apply(stations, date: date)
+        do {
+            try await StationStore.shared.save(stations, at: date)
+        } catch {
+            debugPrint("No se pudo guardar la caché: \(error.localizedDescription)")
+        }
+    }
+
+    private func handleFailure(_ error: Error) {
+        if gasolineras.isEmpty {
+            errorMessage = error.localizedDescription
+            isLoading = false
+        } else {
+            refreshFailed = true
         }
     }
 
@@ -370,10 +409,12 @@ final class GasolinerasViewModel: NSObject, ObservableObject, @preconcurrency CL
             .sorted { $0.price < $1.price }
             if !favorites.isEmpty { favoritesByFuel[candidate.rawValue] = Array(favorites.prefix(5)) }
         }
-        let snapshot = WidgetSnapshot(fuel: fuel.rawValue, radius: radius, updated: lastUpdated,
+        var snapshot = WidgetSnapshot(fuel: fuel.rawValue, radius: radius, updated: lastUpdated,
                                       nearby: nearbyByFuel[fuel.rawValue] ?? [],
                                       favorites: favoritesByFuel[fuel.rawValue] ?? [],
                                       nearbyByFuel: nearbyByFuel, favoritesByFuel: favoritesByFuel)
+        snapshot.latitude = tracking ? userLocation?.latitude : previous?.latitude
+        snapshot.longitude = tracking ? userLocation?.longitude : previous?.longitude
         guard !snapshot.hasSameContent(as: previous) else { return }
         snapshot.save()
         WidgetCenter.shared.reloadAllTimelines()

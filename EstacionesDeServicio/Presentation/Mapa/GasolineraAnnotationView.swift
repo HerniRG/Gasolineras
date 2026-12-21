@@ -24,15 +24,15 @@ struct PricePin: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 4) {
-                if let brand { BrandBadge(brand: brand, size: 24, cornerRadius: PricePin.radius - 3) }
+                BrandBadge(brand: brand, size: 24, cornerRadius: PricePin.radius - 3)
                 if isCheapest { Image(systemName: "star.fill").foregroundStyle(.yellow) }
                 Text(Format.price(price))
             }
             .font(.caption.bold().monospacedDigit())
             .foregroundStyle(.white)
-            .padding(.leading, brand == nil ? 8 : 3)
+            .padding(.leading, 3)
             .padding(.trailing, 8)
-            .padding(.vertical, brand == nil ? 5 : 3)
+            .padding(.vertical, 3)
             .background(tier.color, in: RoundedRectangle(cornerRadius: Self.radius, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: Self.radius, style: .continuous).stroke(.white, lineWidth: isSelected ? 2.5 : 1))
             Image(systemName: "arrowtriangle.down.fill")

@@ -1,12 +1,48 @@
 import WidgetKit
 import SwiftUI
 import AppIntents
+import CoreLocation
 
 struct StationsEntry: TimelineEntry {
     let date: Date
     let snapshot: WidgetSnapshot?
     /// Combustible que muestra este widget: el elegido o, sin elegir, el de la app
     let fuel: String?
+}
+
+/// Una sola posición, con límite de tiempo para no dejar el widget esperando
+@MainActor
+final class WidgetLocation: NSObject, CLLocationManagerDelegate {
+    private let manager = CLLocationManager()
+    private var continuation: CheckedContinuation<CLLocationCoordinate2D?, Never>?
+
+    func current() async -> CLLocationCoordinate2D? {
+        guard manager.isAuthorizedForWidgetUpdates else { return nil }
+        manager.delegate = self
+        manager.desiredAccuracy = kCLLocationAccuracyHundredMeters
+        return await withCheckedContinuation { continuation in
+            self.continuation = continuation
+            manager.requestLocation()
+            Task {
+                try? await Task.sleep(for: .seconds(8))
+                finish(nil)
+            }
+        }
+    }
+
+    private func finish(_ coordinate: CLLocationCoordinate2D?) {
+        continuation?.resume(returning: coordinate)
+        continuation = nil
+    }
+
+    nonisolated func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
+        let coordinate = locations.last?.coordinate
+        Task { @MainActor in finish(coordinate) }
+    }
+
+    nonisolated func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
+        Task { @MainActor in finish(nil) }
+    }
 }
 
 struct StationsProvider: AppIntentTimelineProvider {
@@ -20,16 +56,30 @@ struct StationsProvider: AppIntentTimelineProvider {
 
     func timeline(for configuration: FuelWidgetIntent, in context: Context) async -> Timeline<StationsEntry> {
         var snapshot = WidgetSnapshot.load()
-        if let current = snapshot, Date().timeIntervalSince(current.updated) > 60 * 60 {
-            snapshot = await refreshed(current)
-            snapshot?.save()
+        if let current = snapshot {
+            if let moved = await movedSnapshot(current) {
+                snapshot = moved
+                moved.save()
+            } else if Date().timeIntervalSince(current.updated) > 60 * 60 {
+                snapshot = await refreshed(current)
+                snapshot?.save()
+            }
         }
-        let next = Date(timeIntervalSinceNow: 3 * 60 * 60)
+        // iOS decide cuándo refrescar; se pide pronto para seguir al usuario si se mueve
+        let next = Date(timeIntervalSinceNow: 20 * 60)
         return Timeline(entries: [entry(snapshot, configuration)], policy: .after(next))
     }
 
     private func entry(_ snapshot: WidgetSnapshot?, _ configuration: FuelWidgetIntent) -> StationsEntry {
         StationsEntry(date: Date(), snapshot: snapshot, fuel: configuration.fuel?.rawValue ?? snapshot?.fuel)
+    }
+
+    /// Cercanas recalculadas donde está ahora el usuario; `nil` si no se ha movido o no se puede saber
+    private func movedSnapshot(_ snapshot: WidgetSnapshot) async -> WidgetSnapshot? {
+        guard let coordinate = await WidgetLocation().current(), snapshot.hasMoved(to: coordinate),
+              let area = try? await APIService.shared.fetchArea(provinces: ProvinceIndex.nearest(to: coordinate, count: 2))
+        else { return nil }
+        return snapshot.recentered(on: coordinate, stations: area.stations, date: area.date)
     }
 
     /// Actualiza los precios de las gasolineras mostradas sin abrir la app
@@ -170,6 +220,97 @@ struct StationsWidgetView: View {
     }
 }
 
+/// Las más baratas cerca y las favoritas en el mismo widget
+struct CombinedWidgetView: View {
+    @Environment(\.widgetFamily) private var family
+    let entry: StationsEntry
+
+    private var rows: Int { family == .systemLarge ? 4 : 3 }
+
+    var body: some View {
+        Group {
+            if let snapshot = entry.snapshot {
+                let fuel = entry.fuel ?? snapshot.fuel
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 4) {
+                        if let type = FuelType(rawValue: fuel) {
+                            MDIcon(name: type.iconName, size: 13).foregroundStyle(type.color)
+                        }
+                        Text(fuel).lineLimit(1)
+                        Spacer(minLength: 0)
+                        Text(snapshot.updated, format: Calendar.current.isDateInToday(snapshot.updated)
+                             ? .dateTime.hour().minute() : .dateTime.day().month())
+                            .foregroundStyle(.secondary)
+                    }
+                    .font(.caption2.weight(.semibold))
+
+                    let layout = family == .systemLarge
+                        ? AnyLayout(VStackLayout(alignment: .leading, spacing: 14))
+                        : AnyLayout(HStackLayout(alignment: .top, spacing: 14))
+                    layout {
+                        section("Cerca", icon: "location.fill", color: .accentColor,
+                                stations: snapshot.nearby(for: fuel), empty: "Sin precios cerca", snapshot: snapshot, fuel: fuel)
+                        section("Favoritas", icon: "heart.fill", color: .pink,
+                                stations: snapshot.favorites(for: fuel), empty: "Guarda una favorita en la app", snapshot: snapshot, fuel: fuel)
+                    }
+                    Spacer(minLength: 0)
+                }
+            } else {
+                VStack(spacing: 6) {
+                    MDIcon(name: "gas-station", size: 24)
+                    Text("Abre la app para ver precios").font(.caption).multilineTextAlignment(.center)
+                }
+            }
+        }
+        .containerBackground(.background, for: .widget)
+    }
+
+    private func section(_ title: String, icon: String, color: Color, stations: [WidgetSnapshot.Station],
+                         empty: String, snapshot: WidgetSnapshot, fuel: String) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Label(title, systemImage: icon)
+                .font(.caption.weight(.bold))
+                .foregroundStyle(color)
+            if stations.isEmpty {
+                Text(empty).font(.caption).foregroundStyle(.secondary)
+            }
+            ForEach(stations.prefix(rows)) { station in
+                Link(destination: DeepLink.station(station.id)) {
+                    HStack(alignment: .firstTextBaseline, spacing: 4) {
+                        VStack(alignment: .leading, spacing: 0) {
+                            Text(station.name).font(.caption.weight(.semibold)).lineLimit(1)
+                            Text(station.distance.map { Format.distance($0) } ?? station.town)
+                                .font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                        }
+                        Spacer(minLength: 2)
+                        Text(price(station.price, fuel: fuel, snapshot: snapshot))
+                            .font(.caption.bold().monospacedDigit())
+                    }
+                    .foregroundStyle(Color.primary)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+    }
+
+    private func price(_ value: Double, fuel: String, snapshot: WidgetSnapshot) -> String {
+        guard let type = FuelType(rawValue: fuel) else { return Format.price(value) }
+        return value.formatted(.number.precision(.fractionLength(3)).locale(Locale(identifier: "es_ES")))
+            + (type == .gnc || type == .gnl || type == .hidrogeno ? " €/kg" : " €")
+    }
+}
+
+struct CombinedWidget: Widget {
+    var body: some WidgetConfiguration {
+        AppIntentConfiguration(kind: "CombinedWidget", intent: FuelWidgetIntent.self, provider: StationsProvider()) {
+            CombinedWidgetView(entry: $0)
+        }
+        .configurationDisplayName("Cerca y favoritas")
+        .description("Las más baratas cerca de ti y tus favoritas, a la vez.")
+        .supportedFamilies([.systemMedium, .systemLarge])
+    }
+}
+
 struct CheapestWidget: Widget {
     var body: some WidgetConfiguration {
         AppIntentConfiguration(kind: "CheapestWidget", intent: FuelWidgetIntent.self, provider: StationsProvider()) {
@@ -197,6 +338,7 @@ struct TuGasolineraWidgets: WidgetBundle {
     var body: some Widget {
         CheapestWidget()
         FavoritesWidget()
+        CombinedWidget()
         TripLiveActivity()
     }
 }

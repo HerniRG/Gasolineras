@@ -7,12 +7,13 @@ struct SkeletonLoadingView: View {
             NavigationLink {
                 EmptyView()
             } label: {
+                // El brillo va en cada fila: sobre la lista entera se ve como un bloque
                 GasolineraRow(gasolinera: nil)
+                    .redacted(reason: .placeholder)
+                    .shimmerEffect()
             }
         }
         .listStyle(.plain)
-        .redacted(reason: .placeholder)
-        .shimmerEffect()
         .allowsHitTesting(false)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Cargando precios")

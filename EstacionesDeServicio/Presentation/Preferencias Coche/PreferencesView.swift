@@ -30,7 +30,8 @@ struct PreferencesView: View {
 
                 Section("Datos") {
                     if let updated = viewModel.lastUpdated {
-                        LabeledContent("Última actualización", value: updated.formatted(date: .abbreviated, time: .shortened))
+                        LabeledContent("Última actualización", value: updated.formatted(date: .abbreviated,
+                                                                                  time: Calendar.current.isDateInToday(updated) ? .shortened : .omitted))
                     }
                     Button {
                         Task { await viewModel.refresh() }
@@ -42,6 +43,11 @@ struct PreferencesView: View {
                         }
                     }
                         .disabled(viewModel.isRefreshing)
+                    if viewModel.sourceEmpty {
+                        Text("El Ministerio no está publicando precios ahora mismo. Se muestran los últimos disponibles.")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
                     Text("Fuente: Ministerio para la Transición Ecológica y el Reto Demográfico.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)

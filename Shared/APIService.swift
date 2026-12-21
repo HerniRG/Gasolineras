@@ -1,5 +1,14 @@
 import Foundation
 
+/// El Ministerio responde correctamente pero sin ninguna gasolinera
+enum APIError: LocalizedError {
+    case sinPrecios
+
+    var errorDescription: String? {
+        "El Ministerio no está publicando precios ahora mismo. Inténtalo de nuevo más tarde."
+    }
+}
+
 final class APIService: Sendable {
     static let shared = APIService()
     private init() {}
@@ -9,6 +18,54 @@ final class APIService: Sendable {
     /// Listado nacional completo
     func fetchGasolineras() async throws -> [Gasolinera] {
         try await fetch(baseURL)
+    }
+
+    /// Último día publicado en el histórico, para cuando el listado actual llega vacío.
+    /// Devuelve `nil` si no hay ningún día más reciente que los precios que ya se tienen.
+    func fetchLastPublished(newerThan have: Date?) async throws -> (stations: [Gasolinera], date: Date)? {
+        for day in Self.previousDays(from: Date()) {
+            if let have, have >= day.start { return nil }
+            do {
+                let url = "https://energia.serviciosmin.gob.es/ServiciosRESTCarburantes/PreciosCarburantes/EstacionesTerrestresHist/\(day.path)"
+                return (try await fetch(url), day.noon)
+            } catch APIError.sinPrecios {
+                continue
+            }
+        }
+        throw APIError.sinPrecios
+    }
+
+    /// Precios de unas provincias: los actuales y, si llegan vacíos, los del último día publicado.
+    /// Pesa mucho menos que toda España, así que sirve para enseñar algo enseguida.
+    func fetchArea(provinces: [String]) async throws -> (stations: [Gasolinera], date: Date) {
+        do {
+            return (try await fetchGasolineras(provinces: provinces), Date())
+        } catch APIError.sinPrecios {
+            for day in Self.previousDays(from: Date()) {
+                let results = await concurrentResults(provinces) { id in
+                    try await self.fetch("https://energia.serviciosmin.gob.es/ServiciosRESTCarburantes/PreciosCarburantes/EstacionesTerrestresHist/FiltroProvincia/\(day.path)/\(id)")
+                }
+                do {
+                    return (try results.flatMap { try $0.get() }, day.noon)
+                } catch APIError.sinPrecios {
+                    continue
+                }
+            }
+            throw APIError.sinPrecios
+        }
+    }
+
+    /// Los siete días anteriores, del más reciente al más antiguo, en horario peninsular
+    static func previousDays(from now: Date) -> [(path: String, start: Date, noon: Date)] {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "Europe/Madrid")!
+        let today = calendar.startOfDay(for: now)
+        return (1...7).compactMap { back in
+            guard let start = calendar.date(byAdding: .day, value: -back, to: today),
+                  let noon = calendar.date(byAdding: .hour, value: 12, to: start) else { return nil }
+            let parts = calendar.dateComponents([.day, .month, .year], from: start)
+            return (String(format: "%02d-%02d-%04d", parts.day!, parts.month!, parts.year!), start, noon)
+        }
     }
 
     /// Varias provincias en paralelo: mucho más ligero que el listado nacional
@@ -41,7 +98,7 @@ final class APIService: Sendable {
         let respuestaAPI = try JSONDecoder().decode(RespuestaAPI.self, from: try await data(from: urlString))
         // Un listado vacío no debe sustituir a los datos guardados
         guard !respuestaAPI.listaEESSPrecio.isEmpty else {
-            throw URLError(.zeroByteResource)
+            throw APIError.sinPrecios
         }
         return respuestaAPI.listaEESSPrecio
     }

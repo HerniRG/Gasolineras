@@ -17,9 +17,9 @@ struct GasolineraRow: View {
         layout {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 6) {
-                    if let brand = gasolinera?.brand {
-                        BrandBadge(brand: brand, size: 28)
-                    } else if gasolinera == nil {
+                    if let gasolinera {
+                        BrandBadge(brand: gasolinera.brand, size: 28)
+                    } else {
                         RoundedRectangle(cornerRadius: 6)
                             .fill(.quaternary)
                             .frame(width: 28, height: 28)

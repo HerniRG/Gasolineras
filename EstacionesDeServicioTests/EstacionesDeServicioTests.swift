@@ -26,6 +26,33 @@ final class DecodingTests: XCTestCase {
     }
 }
 
+final class LastPublishedTests: XCTestCase {
+    func testPreviousDaysStartYesterdayInMadridAndCrossTheYear() throws {
+        // 1 de enero a las 23:30 UTC ya es día 2 en Madrid
+        let now = try XCTUnwrap(ISO8601DateFormatter().date(from: "2027-01-01T23:30:00Z"))
+        let days = APIService.previousDays(from: now)
+        XCTAssertEqual(days.count, 7)
+        XCTAssertEqual(days.prefix(3).map(\.path), ["01-01-2027", "31-12-2026", "30-12-2026"])
+    }
+
+    func testDoesNotDownloadWhenSavedPricesAreRecentEnough() async throws {
+        let last = try await APIService.shared.fetchLastPublished(newerThan: Date())
+        XCTAssertNil(last)
+    }
+}
+
+final class WidgetLocationTests: XCTestCase {
+    func testRecentersOnlyAfterMoving() {
+        let madrid = CLLocationCoordinate2D(latitude: 40.4168, longitude: -3.7038)
+        var snapshot = WidgetSnapshot.sample
+        XCTAssertTrue(snapshot.hasMoved(to: madrid), "Sin origen guardado hay que calcular")
+        snapshot = snapshot.recentered(on: madrid, stations: [], date: Date())
+        XCTAssertTrue(snapshot.nearby.isEmpty, "No se conservan las de otra zona")
+        XCTAssertFalse(snapshot.hasMoved(to: CLLocationCoordinate2D(latitude: 40.4180, longitude: -3.7038)))
+        XCTAssertTrue(snapshot.hasMoved(to: CLLocationCoordinate2D(latitude: 40.4300, longitude: -3.7038)))
+    }
+}
+
 final class StationStoreTests: XCTestCase {
     func testSaveAndLoadKeepsData() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

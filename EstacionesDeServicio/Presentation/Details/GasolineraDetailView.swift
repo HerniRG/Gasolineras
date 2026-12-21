@@ -5,6 +5,9 @@ struct GasolineraDetailView: View {
     let gasolinera: Gasolinera
     /// El viaje desde el que se ha abierto la ficha, para poder añadirla como parada
     var trip: RouteModel?
+    /// Combustible con el que se abre la ficha desde un viaje; sin él, el de la lista
+    var fuelOverride: FuelType?
+    private var currentFuel: FuelType { fuelOverride ?? viewModel.selectedFuelType }
     @EnvironmentObject var viewModel: GasolinerasViewModel
     @Environment(\.dynamicTypeSize) private var typeSize
 
@@ -15,7 +18,7 @@ struct GasolineraDetailView: View {
     /// El combustible elegido aparece primero
     private var fuels: [FuelType] {
         let available = FuelType.allCases.filter { gasolinera.price(for: $0) != nil }
-        return available.filter { $0 == viewModel.selectedFuelType } + available.filter { $0 != viewModel.selectedFuelType }
+        return available.filter { $0 == currentFuel } + available.filter { $0 != currentFuel }
     }
 
     var body: some View {
@@ -42,7 +45,7 @@ struct GasolineraDetailView: View {
                 Text("Depósito de \(Int(viewModel.fuelTankLiters)) litros. Medias en un radio de \(Int(viewModel.radius)) km.")
             }
 
-            if showsTankEstimate(for: viewModel.selectedFuelType),
+            if showsTankEstimate(for: currentFuel),
                let distance = gasolinera.distancia, let total = viewModel.realCost(of: gasolinera) {
                 Section {
                     LabeledContent("Llenado con desvío", value: "≈ \(Format.euros(total))")
@@ -55,21 +58,16 @@ struct GasolineraDetailView: View {
                 Map(initialPosition: .region(MKCoordinateRegion(center: gasolinera.coordinate,
                                                                 latitudinalMeters: 700, longitudinalMeters: 700)),
                     interactionModes: []) {
-                    if let brand = gasolinera.brand {
-                        Annotation(gasolinera.rotulo, coordinate: gasolinera.coordinate) {
-                            BrandBadge(brand: brand, size: 40, cornerRadius: 11)
-                                .shadow(color: .black.opacity(0.3), radius: 3, y: 2)
-                        }
-                    } else {
-                        Marker(gasolinera.rotulo, systemImage: "fuelpump.fill", coordinate: gasolinera.coordinate)
-                            .tint(Color.accentColor)
+                    Annotation(gasolinera.rotulo, coordinate: gasolinera.coordinate) {
+                        BrandBadge(brand: gasolinera.brand, size: 40, cornerRadius: 11)
+                            .shadow(color: .black.opacity(0.3), radius: 3, y: 2)
                     }
                 }
                 .frame(height: 180)
                 .listRowInsets(EdgeInsets())
             }
 
-            let selectedFuel = viewModel.selectedFuelType
+            let selectedFuel = currentFuel
             if gasolinera.price(for: selectedFuel) != nil,
                selectedFuel.productID != nil, gasolinera.municipioID != nil {
                 PriceHistorySection(gasolinera: gasolinera, fuel: selectedFuel)
@@ -113,7 +111,7 @@ struct GasolineraDetailView: View {
         VStack(alignment: .leading, spacing: 14) {
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 10) {
-                    if let brand = gasolinera.brand { BrandBadge(brand: brand, size: 36) }
+                    BrandBadge(brand: gasolinera.brand, size: 36)
                     Text(gasolinera.rotulo)
                         .font(.title2.weight(.semibold))
                         .accessibilityAddTraits(.isHeader)
@@ -130,7 +128,7 @@ struct GasolineraDetailView: View {
             }
 
             Divider()
-            let fuel = viewModel.selectedFuelType
+            let fuel = currentFuel
             if let price = gasolinera.price(for: fuel) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(fuel.displayName)
@@ -144,6 +142,13 @@ struct GasolineraDetailView: View {
                 Text("Sin precio de \(fuel.displayName)")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
+            }
+
+            if let notice = viewModel.priceNotice {
+                Label(notice, systemImage: "exclamationmark.triangle")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
 
             if trip == nil {
@@ -181,8 +186,8 @@ struct GasolineraDetailView: View {
 
     private var shareText: String {
         var text = "\(gasolinera.rotulo) · \(gasolinera.ubicacion)"
-        if let price = gasolinera.price(for: viewModel.selectedFuelType) {
-            text += "\n\(viewModel.selectedFuelType.displayName): \(Format.price(price))"
+        if let price = gasolinera.price(for: currentFuel) {
+            text += "\n\(currentFuel.displayName): \(Format.price(price))"
         }
         return text + "\nhttps://maps.apple.com/?ll=\(gasolinera.coordinate.latitude),\(gasolinera.coordinate.longitude)"
     }
@@ -196,7 +201,7 @@ struct GasolineraDetailView: View {
             VStack(alignment: .leading, spacing: 4) {
                 Label {
                     Text(fuel.displayName)
-                        .font(.body.weight(fuel == viewModel.selectedFuelType ? .semibold : .regular))
+                        .font(.body.weight(fuel == currentFuel ? .semibold : .regular))
                 } icon: {
                     MDIcon(name: fuel.iconName, size: 19)
                         .foregroundStyle(fuel.color)
@@ -212,7 +217,7 @@ struct GasolineraDetailView: View {
             VStack(alignment: typeSize.isAccessibilitySize ? .leading : .trailing, spacing: 3) {
                 Text(Format.unitPrice(price, fuel: fuel))
                     .font(.headline.monospacedDigit())
-                if fuel == viewModel.selectedFuelType && showsTankEstimate(for: fuel) {
+                if fuel == currentFuel && showsTankEstimate(for: fuel) {
                     Text("Depósito · \(Format.euros(price * viewModel.fuelTankLiters))")
                         .font(.caption)
                         .foregroundStyle(.secondary)

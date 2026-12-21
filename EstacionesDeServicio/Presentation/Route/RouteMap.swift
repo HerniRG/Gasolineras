@@ -113,7 +113,7 @@ struct RouteMap: View {
     private func pin(_ marker: Pin) -> some View {
         let brand = marker.stop.station.brand
         return HStack(spacing: 3) {
-            if let brand { BrandBadge(brand: brand, size: 22, cornerRadius: 6) }
+            BrandBadge(brand: brand, size: 22, cornerRadius: 6)
             if let number = marker.number {
                 Image(systemName: "\(number).circle.fill")
             } else if marker.highlighted {
@@ -123,9 +123,9 @@ struct RouteMap: View {
         }
         .font(marker.highlighted ? .subheadline.bold() : .caption.bold())
         .foregroundStyle(.white)
-        .padding(.leading, brand == nil ? 7 : 3)
+        .padding(.leading, 3)
         .padding(.trailing, 7)
-        .padding(.vertical, brand == nil ? 4 : 3)
+        .padding(.vertical, 3)
         .background(marker.color, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).stroke(.white, lineWidth: marker.highlighted ? 2.5 : 1))
         .shadow(radius: 2)

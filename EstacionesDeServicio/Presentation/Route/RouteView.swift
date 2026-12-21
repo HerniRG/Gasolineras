@@ -11,6 +11,9 @@ struct RouteView: View {
 
     /// Lo conserva la pantalla principal para no perder la ruta al cambiar de pestaña
     @ObservedObject var model: RouteModel
+    /// Combustible del viaje: no depende del de la lista y el mapa, ni los cambia
+    @AppStorage("routeFuelRaw") private var routeFuelRaw = ""
+    private var routeFuel: FuelType { FuelType(rawValue: routeFuelRaw) ?? viewModel.selectedFuelType }
     @FocusState private var focus: Field?
     @State private var task: Task<Void, Never>?
     @State private var showsFullMap = false
@@ -24,6 +27,16 @@ struct RouteView: View {
                 summary
             } else {
                 form
+            }
+
+            // Con solo la zona cargada, una ruta larga puede salir sin gasolineras aunque las haya
+            if viewModel.isPartial && model.route != nil {
+                Label(viewModel.isRefreshing
+                      ? "Cargando el resto de España. Al terminar, las paradas se actualizarán."
+                      : "Solo se han cargado las gasolineras de tu zona: puede que falten paradas en el camino.",
+                      systemImage: viewModel.isRefreshing ? "arrow.down.circle" : "exclamationmark.triangle")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
             }
 
             if model.isLoading {
@@ -63,7 +76,8 @@ struct RouteView: View {
             if !model.isMeasuring { refineDetours() }
         }
         .onChange(of: avoidTolls) { useRoute() }
-        .onChange(of: viewModel.selectedFuelType) { findStops() }
+        .onChange(of: routeFuelRaw) { findStops() }
+        .onChange(of: viewModel.selectedFuelType) { if routeFuelRaw.isEmpty { findStops() } }
         .onChange(of: viewModel.dataRevision) { findStops() }
     }
 
@@ -172,7 +186,7 @@ struct RouteView: View {
             TripTrackingRow(tracker: model.tracker, stops: trackedStops) {
                 guard let destination = model.destination else { return }
                 model.tracker.start(path: model.path, stops: trackedStops, destination: destination.name,
-                                    fuel: viewModel.selectedFuelType.displayName)
+                                    fuel: routeFuel.displayName)
             }
             DisclosureGroup {
                 tripOptions
@@ -218,7 +232,7 @@ struct RouteView: View {
     }
 
     private var tripSettings: String {
-        var parts = [viewModel.selectedFuelType.displayName]
+        var parts = [routeFuel.displayName]
         if let range = currentRange { parts.append("llegas a \(Int(range / 1000)) km") }
         return parts.joined(separator: " · ")
     }
@@ -236,7 +250,7 @@ struct RouteView: View {
 
     @ViewBuilder
     private var options: some View {
-        Picker("Combustible", selection: $viewModel.selectedFuelType) {
+        Picker("Combustible", selection: Binding(get: { routeFuel }, set: { routeFuelRaw = $0.rawValue })) {
             ForEach(viewModel.availableFuels) { Text($0.displayName).tag($0) }
         }
         Toggle("Evitar peajes", isOn: $avoidTolls)
@@ -526,7 +540,7 @@ struct RouteView: View {
     }
 
     private func detail(_ stop: RouteStop) -> some View {
-        GasolineraDetailView(gasolinera: stop.station, trip: model)
+        GasolineraDetailView(gasolinera: stop.station, trip: model, fuelOverride: routeFuel)
     }
 
     private func navigationButton(_ stop: RouteStop) -> some View {
@@ -637,7 +651,7 @@ struct RouteView: View {
         HStack(alignment: .top) {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
-                    if let brand = stop.station.brand { BrandBadge(brand: brand, size: 26) }
+                    BrandBadge(brand: stop.station.brand, size: 26)
                     Text(stop.station.rotulo).font(.headline).lineLimit(1)
                 }
                 Text(stop.station.localidadLegible).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
@@ -654,7 +668,7 @@ struct RouteView: View {
             }
             Spacer()
             VStack(alignment: .trailing, spacing: 3) {
-                Text(Format.unitPrice(stop.price, fuel: viewModel.selectedFuelType)).font(.title3.bold().monospacedDigit())
+                Text(Format.unitPrice(stop.price, fuel: routeFuel)).font(.title3.bold().monospacedDigit())
                 Text("≈ \(Format.euros(cost(stop)))").font(.caption).foregroundStyle(.secondary)
             }
         }
@@ -809,7 +823,7 @@ struct RouteView: View {
         var coordinates = [CLLocationCoordinate2D](repeating: .init(), count: polyline.pointCount)
         polyline.getCoordinates(&coordinates, range: NSRange(location: 0, length: polyline.pointCount))
         let stations = viewModel.gasolineras
-        let fuel = viewModel.selectedFuelType
+        let fuel = routeFuel
         let path = coordinates
         model.path = RoutePath(coordinates)
         model.stopsTask?.cancel()

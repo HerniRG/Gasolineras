@@ -23,6 +23,14 @@ enum Format {
         return (meters / 1000).formatted(.number.precision(.fractionLength(1)).locale(locale)) + " km"
     }
 
+    /// Para "Precios …": "de hace 5 minutos" si son de hoy, "del 20 dic" si son de otro día
+    static func priceAge(_ date: Date) -> String {
+        if Calendar.current.isDateInToday(date) {
+            return "de " + date.formatted(.relative(presentation: .named).locale(locale))
+        }
+        return "del " + date.formatted(.dateTime.day().month(.abbreviated).locale(locale))
+    }
+
     /// "8 min" o "1 h 05 min"
     static func duration(_ seconds: TimeInterval) -> String {
         let minutes = max(1, Int((seconds / 60).rounded()))
