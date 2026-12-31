@@ -46,10 +46,6 @@ enum PriceAlerts {
         }
         if let favoriteIDs { watch.watch(ids: favoriteIDs, loaded: stations) }
         watch.save()
-        // Los tests no deben tocar iCloud
-        guard NSClassFromString("XCTestCase") == nil else { return }
-        let current = watch
-        Task { await PushAlerts.update(current) }
     }
 
     /// Pide las comprobaciones que no estén ya pendientes: volver a pedirlas las aplazaría

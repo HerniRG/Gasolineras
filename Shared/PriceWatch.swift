@@ -16,8 +16,6 @@ struct PriceWatch: Codable, Equatable {
     /// Últimos precios oficiales conocidos, por combustible y gasolinera
     var baseline: [String: [String: Double]] = [:]
     var lastCheck: Date?
-    /// Mientras el servidor esté publicando, avisa él y aquí no se repite
-    var serverActiveUntil: Date?
 
     private static let key = "priceWatch"
     private static var sharedDefaults: UserDefaults? { UserDefaults(suiteName: WidgetSnapshot.appGroup) }
@@ -67,7 +65,6 @@ struct PriceWatch: Codable, Equatable {
         let drops = watch.evaluate(current)
         watch.lastCheck = date
         watch.save()
-        if let until = watch.serverActiveUntil, until > Date() { return }
         await notify(drops, stations: current, fuel: watch.fuel)
     }
 
