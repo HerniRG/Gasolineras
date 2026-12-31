@@ -50,6 +50,7 @@ struct GasolineraRow: View {
                 if let price {
                     Text(Format.unitPrice(price, fuel: viewModel.selectedFuelType))
                         .font(.title3.bold().monospacedDigit())
+                    if let gasolinera { ListPriceText(list: gasolinera.listPrice(for: viewModel.selectedFuelType), price: price) }
                     if viewModel.sortOption == .realCost,
                        let total = gasolinera == nil ? 50 : gasolinera.flatMap({ viewModel.realCost(of: $0) }) {
                         Text("≈ \(Format.euros(total)) con desvío")

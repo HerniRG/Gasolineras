@@ -6,6 +6,8 @@ struct FilterControlsView: View {
     /// Orden y estado de los datos solo tienen sentido sobre la lista
     var showsListOptions: Bool
 
+    @State private var showsNetworks = false
+
     static let radiusOptions: [Double] = [2, 5, 10, 25, 50, 100]
 
     var body: some View {
@@ -15,7 +17,7 @@ struct FilterControlsView: View {
                 VStack(alignment: .leading, spacing: 4) { primaryControls }
             }
 
-            if viewModel.onlyOpen || viewModel.showOnlyFavorites {
+            if viewModel.onlyOpen || viewModel.showOnlyFavorites || !viewModel.networkFilter.isEmpty {
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 8) { activeFilters }
                     VStack(alignment: .leading, spacing: 4) { activeFilters }
@@ -68,6 +70,7 @@ struct FilterControlsView: View {
         .padding(.horizontal)
         .padding(.vertical, 8)
         .background(.bar)
+        .sheet(isPresented: $showsNetworks) { NetworkFilterView().environmentObject(viewModel) }
     }
 
     private func placeLabel(_ place: Place) -> some View {
@@ -104,6 +107,7 @@ struct FilterControlsView: View {
             }
             Toggle("Solo abiertas", isOn: $viewModel.onlyOpen)
             Toggle("Solo favoritas", isOn: $viewModel.showOnlyFavorites)
+            Button("Cadenas…", systemImage: "fuelpump") { showsNetworks = true }
             if typeSize.isAccessibilitySize {
                 if showsListOptions { sortPicker }
                 if let updated = viewModel.lastUpdated {
@@ -125,6 +129,11 @@ struct FilterControlsView: View {
         }
         if viewModel.showOnlyFavorites {
             clearFilter("Solo favoritas") { viewModel.showOnlyFavorites = false }
+        }
+        if !viewModel.networkFilter.isEmpty && !viewModel.showOnlyFavorites {
+            clearFilter(viewModel.networkFilter.count == 1 ? "1 cadena" : "\(viewModel.networkFilter.count) cadenas") {
+                viewModel.networkFilter = []
+            }
         }
     }
 

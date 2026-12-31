@@ -17,6 +17,8 @@ struct PreferencesView: View {
                          value: viewModel.selectedFuelType.displayName) { VehicleSettingsView() }
                     link("Búsqueda", icon: "scope", color: .indigo,
                          value: "\(Int(viewModel.radius)) km") { SearchSettingsView() }
+                    link("Mis descuentos", icon: "percent", color: .green,
+                         value: "\(viewModel.discounts.filter(\.isActive).count)") { DiscountsView() }
                     link("Ruta y navegación", icon: "point.topleft.down.to.point.bottomright.curvepath", color: .teal) { RouteSettingsView() }
                 }
 

@@ -7,6 +7,7 @@ class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDele
     func application(_ application: UIApplication,
                      didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey : Any]? = nil) -> Bool {
         UNUserNotificationCenter.current().delegate = self
+        PriceAlerts.registerProcessing()
         return true
     }
 
@@ -20,7 +21,8 @@ class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDele
     /// Al tocar un aviso se abre la ficha de la gasolinera
     @MainActor
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
-        guard let id = response.notification.request.content.userInfo["stationID"] as? String else { return }
+        let userInfo = response.notification.request.content.userInfo
+        guard let id = userInfo["stationID"] as? String ?? PushAlerts.stationID(from: userInfo) else { return }
         await UIApplication.shared.open(DeepLink.station(id))
     }
 }

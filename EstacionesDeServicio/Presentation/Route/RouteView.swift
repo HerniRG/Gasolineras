@@ -669,6 +669,7 @@ struct RouteView: View {
             Spacer()
             VStack(alignment: .trailing, spacing: 3) {
                 Text(Format.unitPrice(stop.price, fuel: routeFuel)).font(.title3.bold().monospacedDigit())
+                ListPriceText(list: stop.station.listPrice(for: routeFuel), price: stop.price)
                 Text("≈ \(Format.euros(cost(stop)))").font(.caption).foregroundStyle(.secondary)
             }
         }
@@ -822,7 +823,7 @@ struct RouteView: View {
         guard let polyline = model.route?.polyline else { return }
         var coordinates = [CLLocationCoordinate2D](repeating: .init(), count: polyline.pointCount)
         polyline.getCoordinates(&coordinates, range: NSRange(location: 0, length: polyline.pointCount))
-        let stations = viewModel.gasolineras
+        let stations = viewModel.routeStations
         let fuel = routeFuel
         let path = coordinates
         model.path = RoutePath(coordinates)
@@ -833,6 +834,8 @@ struct RouteView: View {
             }.value
             if !Task.isCancelled {
                 model.stops = stops
+                // La actividad en curso guarda los precios que tenía
+                model.tracker.update(stops: trackedStops)
                 refineDetours()
             }
         }

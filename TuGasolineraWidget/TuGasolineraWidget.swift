@@ -55,6 +55,9 @@ struct StationsProvider: AppIntentTimelineProvider {
     }
 
     func timeline(for configuration: FuelWidgetIntent, in context: Context) async -> Timeline<StationsEntry> {
+        DiscountBook.shared.reload()
+        // Con la app cerrada, el widget también vigila las favoritas
+        await PriceWatch.check(minimumInterval: 30 * 60)
         var snapshot = WidgetSnapshot.load()
         if let current = snapshot {
             if let moved = await movedSnapshot(current) {

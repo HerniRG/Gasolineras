@@ -982,3 +982,76 @@ final class BrandTests: XCTestCase {
         }
     }
 }
+
+final class DiscountTests: XCTestCase {
+    private func discount(_ scope: Discount.Scope, _ target: String, _ kind: Discount.Kind, _ value: Double,
+                          active: Bool = true) -> Discount {
+        Discount(scope: scope, target: target, name: "X", kind: kind, value: value, isActive: active)
+    }
+
+    private func book() -> DiscountBook {
+        DiscountBook(defaults: UserDefaults(suiteName: UUID().uuidString)!)
+    }
+
+    func testPercentAndCents() {
+        XCTAssertEqual(discount(.station, "1", .percent, 6).applied(to: 1.512), 1.421, accuracy: 0.0001)
+        XCTAssertEqual(discount(.station, "1", .cents, 10).applied(to: 1.5), 1.4, accuracy: 0.0001)
+    }
+
+    func testFamiliesShareANetwork() {
+        XCTAssertEqual(StationNetwork.of(rotulo: "PETRONOR").id, StationNetwork.of(rotulo: "REPSOL").id)
+        XCTAssertEqual(StationNetwork.of(rotulo: "CEPSA").id, StationNetwork.of(rotulo: "MOEVE").id)
+        XCTAssertEqual(StationNetwork.of(rotulo: "GM  Oil").id, StationNetwork.of(rotulo: "GM OIL").id)
+    }
+
+    func testStationWinsOverNetworkAndInactiveIsIgnored() {
+        let book = book()
+        book.save(discount(.network, "repsol", .cents, 5))
+        book.save(discount(.station, "1", .percent, 8))
+        XCTAssertEqual(book.discount(stationID: "1", rotulo: "CAMPSA")?.value, 8)
+        XCTAssertEqual(book.discount(stationID: "2", rotulo: "CAMPSA")?.value, 5)
+        XCTAssertNil(book.discount(stationID: "2", rotulo: "GALP"))
+        book.save(discount(.station, "1", .percent, 8, active: false))
+        XCTAssertEqual(book.discount(stationID: "1", rotulo: "REPSOL")?.value, 5)
+        book.remove("network:repsol")
+        XCTAssertNil(book.discount(stationID: "2", rotulo: "REPSOL"))
+    }
+}
+
+final class PriceWatchTests: XCTestCase {
+    private func watch() -> PriceWatch {
+        var watch = PriceWatch()
+        watch.stations = [.init(id: "1", municipalityID: "10")]
+        return watch
+    }
+
+    func testNotifiesADropOnlyOnce() {
+        var watch = watch()
+        XCTAssertTrue(watch.evaluate([station("1", price: 1.5)]).isEmpty, "La primera vez solo se anota")
+        XCTAssertEqual(watch.evaluate([station("1", price: 1.45)]).map(\.stationID), ["1"])
+        XCTAssertTrue(watch.evaluate([station("1", price: 1.45)]).isEmpty)
+    }
+
+    func testSmallDropsAddUp() {
+        var watch = watch()
+        watch.threshold = 0.02
+        _ = watch.evaluate([station("1", price: 1.50)])
+        XCTAssertTrue(watch.evaluate([station("1", price: 1.49)]).isEmpty)
+        XCTAssertEqual(watch.evaluate([station("1", price: 1.48)]).count, 1)
+    }
+
+    func testOlderPricesAreIgnored() {
+        var watch = watch()
+        watch.lastCheck = Date()
+        XCTAssertTrue(watch.isOutdated(Date(timeIntervalSinceNow: -600)))
+        XCTAssertFalse(watch.isOutdated(Date(timeIntervalSinceNow: 60)))
+    }
+
+    func testKeepsFavoritesThatAreNotLoaded() {
+        var watch = watch()
+        watch.watch(ids: ["1"], loaded: [])
+        XCTAssertEqual(watch.stations.map(\.id), ["1"])
+        watch.watch(ids: [], loaded: [])
+        XCTAssertTrue(watch.stations.isEmpty)
+    }
+}

@@ -5,10 +5,12 @@
     <key>BGTaskSchedulerPermittedIdentifiers</key>
     <array>
         <string>herni.rg.EstacionesDeServicio.precios</string>
+        <string>herni.rg.EstacionesDeServicio.precios.largo</string>
     </array>
     <key>UIBackgroundModes</key>
     <array>
         <string>fetch</string>
+        <string>processing</string>
         <string>location</string>
     </array>
     <key>NSSupportsLiveActivities</key>

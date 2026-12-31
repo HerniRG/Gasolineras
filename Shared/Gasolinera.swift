@@ -182,7 +182,18 @@ struct Gasolinera: Identifiable, Codable {
 }
 
 extension Gasolinera {
+    /// Lo que paga el usuario: el precio oficial con su descuento, si tiene
     func price(for fuelType: FuelType) -> Double? {
+        guard let price = listPrice(for: fuelType) else { return nil }
+        return discount?.applied(to: price) ?? price
+    }
+
+    var discount: Discount? { DiscountBook.shared.discount(stationID: id, rotulo: rotulo) }
+
+    var network: StationNetwork { StationNetwork.of(rotulo: rotulo) }
+
+    /// El precio publicado por el Ministerio
+    func listPrice(for fuelType: FuelType) -> Double? {
         switch fuelType {
         case .gasolina95:
             return precioGasolina95

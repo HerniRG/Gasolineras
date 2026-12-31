@@ -50,6 +50,16 @@ final class GasolinerasViewModel: NSObject, ObservableObject, @preconcurrency CL
         }
     }
 
+    /// Cadenas que se quieren ver; vacío, todas
+    @Published var networkFilter: Set<String> {
+        didSet {
+            UserDefaults.standard.set(Array(networkFilter), forKey: "networkFilter")
+            updateFilteredGasolineras()
+        }
+    }
+
+    @Published private(set) var discounts: [Discount] = DiscountBook.shared.all
+
     @Published var showOnlyFavorites = false {
         didSet { updateFilteredGasolineras() }
     }
@@ -121,6 +131,7 @@ final class GasolinerasViewModel: NSObject, ObservableObject, @preconcurrency CL
         favoriteIDs = Set(defaults.stringArray(forKey: "favoriteIDs") ?? [])
         sortOption = defaults.string(forKey: "sortOption").flatMap(SortOption.init(rawValue:)) ?? .price
         onlyOpen = defaults.bool(forKey: "onlyOpen")
+        networkFilter = Set(defaults.stringArray(forKey: "networkFilter") ?? [])
         super.init()
 
         locationManager.delegate = self
@@ -310,6 +321,8 @@ final class GasolinerasViewModel: NSObject, ObservableObject, @preconcurrency CL
         availableFuels = present.isEmpty ? FuelType.allCases : present
 
         var matching = gasolineras.filter { $0.price(for: fuel) != nil }
+        // Las favoritas se ven siempre, sean de la cadena que sean
+        if !networkFilter.isEmpty && !showOnlyFavorites { matching = matching.filter(isInNetworkFilter) }
         if onlyOpen { matching = matching.filter { $0.isOpen(at: now) == true } }
         mapStations = showOnlyFavorites ? matching.filter { favoriteIDs.contains($0.id) } : matching
 
@@ -336,15 +349,63 @@ final class GasolinerasViewModel: NSObject, ObservableObject, @preconcurrency CL
         dataRevision += 1
         publishToWidget()
         resolvePendingStation()
-        // Los precios que el usuario ya ha visto no generan aviso
+        PriceAlerts.sync(favoriteIDs: favoriteIDs, stations: favoriteStations, fuel: fuel)
+        // Una bajada que se descubre al abrir la app también se avisa
         if let lastUpdated, Date().timeIntervalSince(lastUpdated) < refreshInterval {
-            PriceAlerts.remember(favoriteStations, fuel: fuel)
+            let current = favoriteStations
+            Task { await PriceWatch.process(current, date: lastUpdated) }
         }
+    }
+
+    private func isInNetworkFilter(_ station: Gasolinera) -> Bool {
+        networkFilter.contains(station.network.id)
+    }
+
+    /// Donde buscar paradas de un viaje
+    var routeStations: [Gasolinera] {
+        networkFilter.isEmpty ? gasolineras : gasolineras.filter(isInNetworkFilter)
+    }
+
+    // MARK: - Descuentos
+    func saveDiscount(_ discount: Discount) {
+        DiscountBook.shared.save(discount)
+        discountsChanged()
+    }
+
+    func removeDiscount(_ id: String) {
+        DiscountBook.shared.remove(id)
+        discountsChanged()
+    }
+
+    private func discountsChanged() {
+        discounts = DiscountBook.shared.all
+        updateFilteredGasolineras()
+        // El contenido puede ser igual aunque cambien los precios de otro combustible
+        WidgetCenter.shared.reloadAllTimelines()
+    }
+
+    /// Cadenas presentes en los datos, con las más extendidas primero
+    func networks() -> [(network: StationNetwork, count: Int)] {
+        var counts: [String: Int] = [:]
+        var byRotulo: [String: StationNetwork] = [:]
+        var found: [String: StationNetwork] = [:]
+        for station in gasolineras {
+            let network = byRotulo[station.rotulo] ?? station.network
+            byRotulo[station.rotulo] = network
+            found[network.id] = network
+            counts[network.id, default: 0] += 1
+        }
+        return found.values.compactMap { network in
+            let count = counts[network.id] ?? 0
+            // Un rótulo que solo tiene una gasolinera no es una cadena
+            return count > 1 || network.brand != nil ? (network, count) : nil
+        }
+        .sorted { $0.count != $1.count ? $0.count > $1.count : $0.network.name < $1.network.name }
     }
 
     var hasResultsIncludingClosed: Bool {
         gasolineras.contains { station in
-            station.price(for: selectedFuelType) != nil &&
+            station.price(for: selectedFuelType) != nil && (showOnlyFavorites || networkFilter.isEmpty || isInNetworkFilter(station)) &&
                 (showOnlyFavorites ? favoriteIDs.contains(station.id) : (station.distancia ?? .infinity) <= radius * 1000)
         }
     }
@@ -353,7 +414,7 @@ final class GasolinerasViewModel: NSObject, ObservableObject, @preconcurrency CL
         guard !showOnlyFavorites else { return nil }
         let now = Date()
         let nearest = gasolineras.lazy.filter {
-            $0.price(for: self.selectedFuelType) != nil && (!self.onlyOpen || $0.isOpen(at: now) == true)
+            $0.price(for: self.selectedFuelType) != nil && (self.networkFilter.isEmpty || self.isInNetworkFilter($0)) && (!self.onlyOpen || $0.isOpen(at: now) == true)
         }.compactMap(\.distancia).min()
         guard let nearest else { return nil }
         return FilterControlsView.radiusOptions.first { $0 > radius && $0 * 1000 >= nearest }

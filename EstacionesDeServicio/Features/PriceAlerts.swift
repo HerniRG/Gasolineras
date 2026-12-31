@@ -2,9 +2,12 @@ import Foundation
 import UserNotifications
 import BackgroundTasks
 
-/// Avisos locales cuando baja el precio de una favorita. iOS decide cuándo permite comprobarlo.
+/// Avisos locales cuando baja el precio de una favorita. La comprobación la hace `PriceWatch`
+/// cada vez que iOS da ocasión: al abrir la app, en segundo plano y al refrescar un widget.
 enum PriceAlerts {
     static let taskID = "herni.rg.EstacionesDeServicio.precios"
+    /// Comprobación más larga, que iOS suele ejecutar con el teléfono cargando
+    static let processingID = "herni.rg.EstacionesDeServicio.precios.largo"
     static let enabledKey = "priceAlertsEnabled"
 
     static var isEnabled: Bool {
@@ -16,19 +19,59 @@ enum PriceAlerts {
     static func enable() async -> Bool {
         let granted = (try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])) ?? false
         isEnabled = granted
+        sync()
         if granted { schedule() }
         return granted
     }
 
     static func disable() {
         isEnabled = false
+        sync()
         BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: taskID)
+        BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: processingID)
     }
 
+    /// Copia los ajustes al grupo compartido; con favoritas, también lo que se vigila
+    static func sync(favoriteIDs: Set<String>? = nil, stations: [Gasolinera] = [], fuel: FuelType? = nil) {
+        var watch = PriceWatch.load()
+        watch.enabled = isEnabled
+        watch.threshold = UserDefaults.standard.object(forKey: PriceDrop.thresholdKey) as? Double ?? PriceDrop.defaultThreshold
+        if let fuel {
+            watch.fuel = fuel.rawValue
+            // Referencias guardadas por versiones anteriores
+            if watch.baseline[fuel.rawValue] == nil {
+                watch.baseline[fuel.rawValue] = UserDefaults.standard
+                    .dictionary(forKey: "alertBaseline-\(fuel.rawValue)") as? [String: Double]
+            }
+        }
+        if let favoriteIDs { watch.watch(ids: favoriteIDs, loaded: stations) }
+        watch.save()
+        // Los tests no deben tocar iCloud
+        guard NSClassFromString("XCTestCase") == nil else { return }
+        let current = watch
+        Task { await PushAlerts.update(current) }
+    }
+
+    /// Pide las comprobaciones que no estén ya pendientes: volver a pedirlas las aplazaría
     static func schedule() {
         guard isEnabled else { return }
-        let request = BGAppRefreshTaskRequest(identifier: taskID)
-        request.earliestBeginDate = Date(timeIntervalSinceNow: 4 * 60 * 60)
+        BGTaskScheduler.shared.getPendingTaskRequests { pending in
+            let waiting = Set(pending.map(\.identifier))
+            if !waiting.contains(taskID) {
+                let request = BGAppRefreshTaskRequest(identifier: taskID)
+                request.earliestBeginDate = Date(timeIntervalSinceNow: 60 * 60)
+                submit(request)
+            }
+            if !waiting.contains(processingID) {
+                let request = BGProcessingTaskRequest(identifier: processingID)
+                request.earliestBeginDate = Date(timeIntervalSinceNow: 2 * 60 * 60)
+                request.requiresNetworkConnectivity = true
+                submit(request)
+            }
+        }
+    }
+
+    private static func submit(_ request: BGTaskRequest) {
         do {
             try BGTaskScheduler.shared.submit(request)
         } catch {
@@ -36,12 +79,15 @@ enum PriceAlerts {
         }
     }
 
-    private static func baselineKey(_ fuel: FuelType) -> String { "alertBaseline-\(fuel.rawValue)" }
-
-    /// Guarda los precios que el usuario ya conoce
-    static func remember(_ favorites: [Gasolinera], fuel: FuelType) {
-        let prices = favorites.reduce(into: [String: Double]()) { $0[$1.id] = $1.price(for: fuel) }
-        UserDefaults.standard.set(prices, forKey: baselineKey(fuel))
+    /// Debe llamarse antes de que la app termine de arrancar
+    static func registerProcessing() {
+        BGTaskScheduler.shared.register(forTaskWithIdentifier: processingID, using: .main) { task in
+            let work = Task { @MainActor in
+                await check()
+                task.setTaskCompleted(success: true)
+            }
+            task.expirationHandler = { work.cancel() }
+        }
     }
 
     /// Permite comprobar que las notificaciones llegan
@@ -59,37 +105,9 @@ enum PriceAlerts {
         }
     }
 
-    /// Consulta los precios actuales de las favoritas y notifica las bajadas
+    /// Comprobación en segundo plano
     static func check() async {
         schedule()
-        guard isEnabled else { return }
-        let defaults = UserDefaults.standard
-        let favoriteIDs = Set(defaults.stringArray(forKey: "favoriteIDs") ?? [])
-        let fuel = defaults.string(forKey: "selectedFuelTypeRaw").flatMap(FuelType.init(rawValue:)) ?? .gasolina95
-        guard !favoriteIDs.isEmpty, let snapshot = await StationStore.shared.load() else { return }
-
-        let municipalities = Set(snapshot.stations.filter { favoriteIDs.contains($0.id) }.compactMap(\.municipioID))
-        var current: [Gasolinera] = []
-        for municipality in municipalities {
-            if Task.isCancelled { return }
-            let stations = (try? await APIService.shared.fetchGasolineras(municipality: municipality)) ?? []
-            current += stations.filter { favoriteIDs.contains($0.id) }
-        }
-
-        let previous = defaults.dictionary(forKey: baselineKey(fuel)) as? [String: Double] ?? [:]
-        let prices = current.reduce(into: [String: Double]()) { $0[$1.id] = $1.price(for: fuel) }
-        let threshold = defaults.object(forKey: PriceDrop.thresholdKey) as? Double ?? PriceDrop.defaultThreshold
-        let drops = PriceDrop.detect(previous: previous, current: prices, threshold: threshold)
-        for drop in drops.prefix(3) {
-            guard let station = current.first(where: { $0.id == drop.stationID }) else { continue }
-            let content = UNMutableNotificationContent()
-            content.title = "Baja el precio en \(station.rotulo)"
-            content.body = "\(fuel.displayName): \(Format.price(drop.new)), antes \(Format.price(drop.old)). \(station.localidadLegible)"
-            content.sound = .default
-            content.userInfo = ["stationID": station.id]
-            try? await UNUserNotificationCenter.current().add(
-                UNNotificationRequest(identifier: "bajada-\(station.id)", content: content, trigger: nil))
-        }
-        defaults.set(PriceDrop.baseline(previous: previous, current: prices, drops: drops), forKey: baselineKey(fuel))
+        await PriceWatch.check()
     }
 }

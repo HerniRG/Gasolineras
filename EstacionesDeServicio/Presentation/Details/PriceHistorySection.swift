@@ -139,7 +139,7 @@ struct PriceHistorySection: View {
                                                                   fuel: fuel, days: days)
         // Una consulta cancelada devuelve datos a medias
         try Task.checkCancellation()
-        if let today = gasolinera.price(for: fuel) {
+        if let today = gasolinera.listPrice(for: fuel) {
             points.append(PricePoint(date: Calendar.current.startOfDay(for: Date()), price: today))
         }
         return points

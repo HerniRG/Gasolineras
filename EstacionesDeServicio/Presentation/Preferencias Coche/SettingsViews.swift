@@ -136,10 +136,12 @@ struct AlertSettingsView: View {
             } footer: {
                 Text(viewModel.favoriteIDs.isEmpty
                      ? "Guarda alguna gasolinera como favorita para recibir avisos."
-                     : "Se vigilan tus \(viewModel.favoriteIDs.count) favoritas con \(viewModel.selectedFuelType.displayName). iOS decide cuándo comprobar los precios, así que el aviso puede tardar horas.")
+                     : "\(viewModel.favoriteIDs.count == 1 ? "Se vigila tu favorita" : "Se vigilan tus \(viewModel.favoriteIDs.count) favoritas") con \(viewModel.selectedFuelType.displayName). Se comprueba al abrir la app, en segundo plano y al actualizarse sus widgets.")
             }
 
             if enabled && !denied {
+                AlertStatusSection()
+
                 Section {
                     Picker("Bajada mínima", selection: $threshold) {
                         Text("Cualquier bajada").tag(PriceDrop.defaultThreshold)
@@ -167,6 +169,7 @@ struct AlertSettingsView: View {
             }
         }
         .navigationTitle("Avisos de bajada")
+        .onChange(of: threshold) { PriceAlerts.sync() }
         .task(id: scenePhase) {
             // El permiso puede haberse cambiado en los Ajustes del iPhone
             let status = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
@@ -186,6 +189,41 @@ struct AlertSettingsView: View {
             denied = status == .denied
             isChangingPermission = false
         }
+    }
+}
+
+/// Para saber si iOS está dejando comprobar los precios
+private struct AlertStatusSection: View {
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var lastCheck: Date?
+    @State private var isChecking = false
+
+    var body: some View {
+        Section {
+            LabeledContent("Última comprobación",
+                           value: lastCheck?.formatted(date: .abbreviated, time: .shortened) ?? "Todavía ninguna")
+            Button {
+                isChecking = true
+                Task {
+                    await PriceWatch.check()
+                    lastCheck = PriceWatch.load().lastCheck
+                    isChecking = false
+                }
+            } label: {
+                if isChecking { ProgressView("Comprobando…") } else { Text("Comprobar ahora") }
+            }
+            .disabled(isChecking)
+            if UIApplication.shared.backgroundRefreshStatus != .available {
+                Label("La actualización en segundo plano está desactivada. Actívala en Ajustes del iPhone.",
+                      systemImage: "exclamationmark.triangle")
+            }
+            if ProcessInfo.processInfo.isLowPowerModeEnabled {
+                Label("Con el modo de bajo consumo, iOS no comprueba en segundo plano.", systemImage: "battery.25")
+            }
+        } footer: {
+            Text("Para que lleguen antes: añade un widget de Tu Gasolinera y no cierres la app deslizándola hacia arriba. iOS decide el momento de cada comprobación.")
+        }
+        .task(id: scenePhase) { lastCheck = PriceWatch.load().lastCheck }
     }
 }
 

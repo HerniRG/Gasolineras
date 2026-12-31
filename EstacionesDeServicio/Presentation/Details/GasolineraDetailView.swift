@@ -45,15 +45,6 @@ struct GasolineraDetailView: View {
                 Text("Depósito de \(Int(viewModel.fuelTankLiters)) litros. Medias en un radio de \(Int(viewModel.radius)) km.")
             }
 
-            if showsTankEstimate(for: currentFuel),
-               let distance = gasolinera.distancia, let total = viewModel.realCost(of: gasolinera) {
-                Section {
-                    LabeledContent("Llenado con desvío", value: "≈ \(Format.euros(total))")
-                } footer: {
-                    Text("Estimación con ida y vuelta de \(Format.distance(distance * RefuelCost.roadFactor)) por trayecto y un consumo de \(viewModel.consumption.formatted()) L/100 km.")
-                }
-            }
-
             Section("Ubicación") {
                 Map(initialPosition: .region(MKCoordinateRegion(center: gasolinera.coordinate,
                                                                 latitudinalMeters: 700, longitudinalMeters: 700)),
@@ -105,6 +96,8 @@ struct GasolineraDetailView: View {
         }
         .sensoryFeedback(.selection, trigger: isFavorite)
         .onAppear { averages = viewModel.averagesInRadius() }
+        // Las medias cambian al poner o quitar un descuento
+        .onChange(of: viewModel.dataRevision) { averages = viewModel.averagesInRadius() }
     }
 
     private var stationHeader: some View {
@@ -134,14 +127,24 @@ struct GasolineraDetailView: View {
                     Text(fuel.displayName)
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
-                    Text(Format.unitPrice(price, fuel: fuel))
-                        .font(.title2.bold().monospacedDigit())
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text(Format.unitPrice(price, fuel: fuel))
+                            .font(.title2.bold().monospacedDigit())
+                        ListPriceText(list: gasolinera.listPrice(for: fuel), price: price)
+                    }
                 }
                 .accessibilityElement(children: .combine)
             } else {
                 Text("Sin precio de \(fuel.displayName)")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
+            }
+
+            StationDiscountRow(station: gasolinera, fuel: fuel)
+
+            if showsTankEstimate(for: fuel), let price = gasolinera.price(for: fuel) {
+                Divider()
+                keyFigures(fuel, price: price)
             }
 
             if let notice = viewModel.priceNotice {
@@ -165,6 +168,35 @@ struct GasolineraDetailView: View {
         .padding(.vertical, 6)
     }
 
+    /// Lo que más se mira, de un vistazo
+    private func keyFigures(_ fuel: FuelType, price: Double) -> some View {
+        let liters = viewModel.fuelTankLiters
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+            : AnyLayout(HStackLayout(alignment: .top, spacing: 12))
+        return layout {
+            figure("Llenar \(Int(liters)) L", Format.euros(price * liters))
+            if let average = averages[fuel] {
+                let difference = (price - average) * liters
+                figure("Frente a la media", "\(difference > 0 ? "+" : "−")\(Format.euros(abs(difference)))",
+                       color: difference < -0.005 ? .accentColor : .primary)
+            }
+            if let distance = gasolinera.distancia {
+                let cost = distance * RefuelCost.roadFactor / 1000 * viewModel.consumption / 100 * price
+                figure("Llegar cuesta", "≈ \(Format.euros(cost))")
+            }
+        }
+    }
+
+    private func figure(_ title: String, _ value: String, color: Color = .primary) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title).font(.caption).foregroundStyle(.secondary)
+            Text(value).font(.subheadline.weight(.semibold).monospacedDigit()).foregroundStyle(color)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+    }
+
     @ViewBuilder
     private var stationStatus: some View {
         if let distance = gasolinera.distancia {
@@ -186,7 +218,7 @@ struct GasolineraDetailView: View {
 
     private var shareText: String {
         var text = "\(gasolinera.rotulo) · \(gasolinera.ubicacion)"
-        if let price = gasolinera.price(for: currentFuel) {
+        if let price = gasolinera.listPrice(for: currentFuel) {
             text += "\n\(currentFuel.displayName): \(Format.price(price))"
         }
         return text + "\nhttps://maps.apple.com/?ll=\(gasolinera.coordinate.latitude),\(gasolinera.coordinate.longitude)"
@@ -217,11 +249,7 @@ struct GasolineraDetailView: View {
             VStack(alignment: typeSize.isAccessibilitySize ? .leading : .trailing, spacing: 3) {
                 Text(Format.unitPrice(price, fuel: fuel))
                     .font(.headline.monospacedDigit())
-                if fuel == currentFuel && showsTankEstimate(for: fuel) {
-                    Text("Depósito · \(Format.euros(price * viewModel.fuelTankLiters))")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
+                ListPriceText(list: gasolinera.listPrice(for: fuel), price: price)
             }
             .layoutPriority(1)
         }
